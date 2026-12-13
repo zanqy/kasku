@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -231,7 +232,7 @@ fun ShiftScreen(vm: AppViewModel) {
     var note by remember(active?.id) { mutableStateOf("") }
     val stats = remember(active?.id, vm.txns) { active?.let { vm.repo.shiftStats(it.id) } }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
         TopBar("Shift", subtitle = if (active != null) "Sedang berjalan" else "Belum ada shift")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             if (active == null) {

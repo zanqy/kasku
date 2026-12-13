@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -67,7 +68,7 @@ fun ProductsScreen(vm: AppViewModel) {
         vm.products.filter { (cat == null || it.categoryId == cat) && (q.isBlank() || it.name.contains(q, true) || it.barcode?.contains(q) == true) }
     }
     val low = vm.products.count { it.minStock > 0 && it.stock <= it.minStock }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
         TopBar("Produk", subtitle = "${vm.products.size} produk aktif · ${vm.categories.size} kategori") {
             KaskuButton("Baru", { vm.navigate(Page.ProductEditor()) }, icon = Icons.Outlined.Add)
         }

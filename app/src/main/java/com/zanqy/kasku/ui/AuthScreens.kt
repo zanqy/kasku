@@ -72,7 +72,7 @@ fun SetupScreen(vm: AppViewModel) {
             Row(Modifier.fillMaxSize()) {
                 BrandPanel(Modifier.weight(0.9f).fillMaxHeight(), "Buku kas yang rapi, dari hari pertama.")
                 Column(
-                    Modifier.weight(1.1f).fillMaxHeight().verticalScroll(rememberScrollState())
+                    Modifier.weight(1.1f).fillMaxHeight().verticalScroll(rememberScrollState()).imePadding()
                         .statusBarsPadding().padding(horizontal = 32.dp, vertical = 32.dp),
                     verticalArrangement = Arrangement.Center,
                 ) {
