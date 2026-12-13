@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bone">#F6F1E6</color>
+    <color name="ink">#16211C</color>
+    <color name="leaf">#11503F</color>
+    <color name="tomato">#E24A2A</color>
+    <color name="sand">#E8DFCC</color>
+
+    <style name="Theme.Kasku" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bone</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/bone</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>

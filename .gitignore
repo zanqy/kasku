@@ -1,0 +1,16 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+*.apk
+*.aab
+docs/*.png
+!docs/screenshot-*.png
+build*.log
+shot_*.png
+ui_*.xml
+prefs.xml
+phone.mp4
