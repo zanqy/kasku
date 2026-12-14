@@ -34,6 +34,7 @@ sealed interface Page {
     data object Customers : Page
     data object Shift : Page
     data object Settings : Page
+    data object More : Page
     data object Checkout : Page
     data object ImportData : Page
     data class ProductEditor(val id: Long = 0L) : Page
@@ -130,7 +131,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setup(storeName: String, ownerName: String, pin: String, address: String, phone: String) {
-        repo.setupStore(storeName, ownerName, pin, address, phone)
+        repo.setupStore(storeName.trim(), ownerName.trim(), pin, address.trim(), phone.trim())
         setupDone = true
         user = repo.users().firstOrNull()
         settings = repo.prefs.store()
@@ -321,6 +322,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             repo.prefs.sessionName = name.trim()
         }
         emit("Nama diperbarui.")
+    }
+
+    fun changePin(id: Long, pin: String) {
+        if (pin.length !in 4..6 || !pin.all { it.isDigit() }) { emit("PIN harus 4-6 angka."); return }
+        repo.updatePin(id, pin)
+        if (user?.id == id) user = user?.copy(pin = pin)
+        emit("PIN diperbarui.")
     }
 
     fun addUser(name: String, pin: String, role: String) {

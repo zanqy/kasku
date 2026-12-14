@@ -340,7 +340,7 @@ private fun AddUserDialog(vm: AppViewModel, onClose: () -> Unit) {
     var role by remember { mutableStateOf("KASIR") }
     Dialog(onDismissRequest = onClose) {
         Surface(shape = RoundedCornerShape(20.dp), color = p.bg) {
-            Column(Modifier.padding(20.dp).width(330.dp)) {
+            Column(Modifier.padding(20.dp).width(330.dp).imePadding().verticalScroll(rememberScrollState())) {
                 Text("Pengguna baru", style = MaterialTheme.typography.headlineSmall, color = p.ink)
                 Spacer(Modifier.height(4.dp))
                 Text("Kasir punya akses jualan, owner bisa semuanya.", style = MaterialTheme.typography.bodySmall, color = p.muted)
@@ -348,7 +348,7 @@ private fun AddUserDialog(vm: AppViewModel, onClose: () -> Unit) {
                 KaskuField(name, { name = it }, "Nama")
                 Spacer(Modifier.height(10.dp))
                 KaskuField(
-                    pin, { v -> pin = v.filter { it.isDigit() }.take(6) }, "PIN (4-6 digit)",
+                    pin, { v -> pin = v.filter { it.isDigit() }.take(6) }, "PIN (4-6 angka)",
                     keyboardType = KeyboardType.NumberPassword,
                     visualTransformation = PasswordVisualTransformation(),
                 )
@@ -361,7 +361,7 @@ private fun AddUserDialog(vm: AppViewModel, onClose: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     KaskuButton("Batal", onClose, Modifier.weight(1f), tone = ButtonTone.Ghost)
                     KaskuButton("Tambah", {
-                        if (name.isNotBlank() && pin.length >= 4) { vm.addUser(name, pin, role); onClose() }
+                        if (name.isNotBlank() && pin.length in 4..6) { vm.addUser(name.trim(), pin, role); onClose() }
                     }, Modifier.weight(1.2f))
                 }
             }
@@ -510,9 +510,15 @@ fun ImportScreen(vm: AppViewModel) {
 private fun RenameUserDialog(vm: AppViewModel, user: com.zanqy.kasku.data.User, onClose: () -> Unit) {
     val p = Kasku.palette
     var name by remember(user.id) { mutableStateOf(user.name) }
+    var pin by remember(user.id) { mutableStateOf("") }
+    var pin2 by remember(user.id) { mutableStateOf("") }
+    var err by remember(user.id) { mutableStateOf<String?>(null) }
     Dialog(onDismissRequest = onClose) {
         Surface(shape = RoundedCornerShape(20.dp), color = p.bg) {
-            Column(Modifier.padding(20.dp).width(330.dp)) {
+            Column(
+                Modifier.padding(20.dp).width(330.dp).imePadding()
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Text("Ubah pengguna", style = MaterialTheme.typography.headlineSmall, color = p.ink)
                 Text(
                     if (user.role == "OWNER") "Owner" else "Kasir",
@@ -520,10 +526,48 @@ private fun RenameUserDialog(vm: AppViewModel, user: com.zanqy.kasku.data.User, 
                 )
                 Spacer(Modifier.height(14.dp))
                 KaskuField(name, { name = it }, "Nama")
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "PIN baru (opsional)", style = MaterialTheme.typography.labelSmall,
+                    color = p.muted, modifier = Modifier.padding(bottom = 6.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KaskuField(
+                        pin, { v -> if (v.length <= 6 && v.all { it.isDigit() }) pin = v },
+                        "PIN baru", Modifier.weight(1f), placeholder = "4-6 angka",
+                        keyboardType = KeyboardType.NumberPassword,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    KaskuField(
+                        pin2, { v -> if (v.length <= 6 && v.all { it.isDigit() }) pin2 = v },
+                        "Ulangi", Modifier.weight(1f), placeholder = "4-6 angka",
+                        keyboardType = KeyboardType.NumberPassword,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                }
+                if (err != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(err ?: "", style = MaterialTheme.typography.bodySmall, color = p.danger)
+                }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     KaskuButton("Batal", onClose, Modifier.weight(1f), tone = ButtonTone.Ghost)
-                    KaskuButton("Simpan", { vm.renameUser(user.id, name); onClose() }, Modifier.weight(1.2f))
+                    KaskuButton("Simpan", {
+                        if (pin.isNotEmpty()) {
+                            when {
+                                pin.length < 4 -> err = "PIN minimal 4 angka."
+                                pin != pin2 -> err = "PIN dan konfirmasi belum sama."
+                                else -> {
+                                    vm.renameUser(user.id, name)
+                                    vm.changePin(user.id, pin)
+                                    onClose()
+                                }
+                            }
+                        } else {
+                            vm.renameUser(user.id, name)
+                            onClose()
+                        }
+                    }, Modifier.weight(1.2f))
                 }
             }
         }

@@ -66,7 +66,7 @@ fun HomeScreen(vm: AppViewModel, wide: Boolean) {
                 Text(vm.settings.storeName.uppercase(), style = MaterialTheme.typography.labelSmall, color = p.muted)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "${greeting()}, ${vm.user?.name?.split(" ")?.firstOrNull() ?: "kamu"}.",
+                    "${greeting()}, ${vm.user?.name?.trim()?.split(" ")?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "kamu"}.",
                     style = MaterialTheme.typography.headlineMedium, color = p.ink,
                 )
                 Text(

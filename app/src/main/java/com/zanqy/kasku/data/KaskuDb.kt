@@ -160,10 +160,10 @@ class KaskuDb(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION)
         }
 
     fun setMeta(key: String, value: String) {
-        writableDatabase.execSQL(
-            "INSERT INTO meta(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            arrayOf(key, value)
-        )
+        // UPSERT tidak tersedia di SQLite bawaan Android 8.x (versi < 3.24).
+        val db = writableDatabase
+        db.execSQL("INSERT OR IGNORE INTO meta(key, value) VALUES(?,?)", arrayOf(key, value))
+        db.execSQL("UPDATE meta SET value=? WHERE key=?", arrayOf(value, key))
     }
 
     companion object {

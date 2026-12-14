@@ -23,13 +23,14 @@ class KaskuRepo(context: Context) {
 
     fun setupStore(storeName: String, ownerName: String, pin: String, address: String, phone: String) {
         val now = System.currentTimeMillis()
+        val cleanName = ownerName.trim().ifBlank { "Pemilik" }
         db.writableDatabase.execSQL(
             "INSERT INTO users(name, pin, role, active, created_at) VALUES(?,?,?,?,?)",
-            arrayOf(ownerName, pin, "OWNER", 1, now)
+            arrayOf(cleanName, pin, "OWNER", 1, now)
         )
-        prefs.storeName = storeName
-        prefs.storeAddress = address
-        prefs.storePhone = phone
+        prefs.storeName = storeName.trim().ifBlank { "Kasku" }
+        prefs.storeAddress = address.trim()
+        prefs.storePhone = phone.trim()
         prefs.markOwner()
         val user = users().first()
         prefs.login(user.id, user.name, user.role)

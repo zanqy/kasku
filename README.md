@@ -26,6 +26,8 @@ Dibangun dari nol dengan Kotlin + Jetpack Compose. Bukan salinan kode atau aset 
 |---|---|---|
 | ![Setup](docs/screenshot-setup.png) | ![Produk](docs/screenshot-produk.png) | ![Kasir HP](docs/screenshot-kasir-hp.png) |
 
+![Menu lain](docs/screenshot-menu-lain.png)
+
 ## Pasang
 
 1. Unduh `app-release.apk` dari halaman Releases.

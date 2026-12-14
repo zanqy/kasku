@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -64,8 +65,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.zanqy.kasku.AppViewModel
 import com.zanqy.kasku.Page
 import kotlinx.coroutines.delay
@@ -92,26 +91,26 @@ private fun MainShell(vm: AppViewModel, wide: Boolean, roomy: Boolean) {
     }
     Row(Modifier.fillMaxSize()) {
         if (wide) Rail(vm)
-        Box(Modifier.weight(1f).fillMaxHeight()) {
-            Column(Modifier.fillMaxSize()) {
-                Box(
-                    Modifier.fillMaxWidth().statusBarsPadding()
-                        .then(if (wide) Modifier.navigationBarsPadding() else Modifier)
-                ) {
-                    AnimatedContent(
-                        targetState = vm.page,
-                        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) },
-                        label = "page",
-                    ) { page ->
-                        Box(Modifier.padding(bottom = if (wide) 0.dp else 76.dp)) {
-                            PageContent(vm, page, wide, roomy)
-                        }
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            val rootPage = vm.page == Page.Home || vm.page == Page.Kasir || vm.page == Page.Products ||
+                vm.page == Page.Stock || vm.page == Page.Transactions || vm.page == Page.Reports ||
+                vm.page == Page.Customers || vm.page == Page.Shift || vm.page == Page.Settings ||
+                vm.page == Page.More
+            Box(
+                Modifier.weight(1f).fillMaxWidth().statusBarsPadding()
+                    .then(if (wide || !rootPage) Modifier.navigationBarsPadding() else Modifier)
+            ) {
+                AnimatedContent(
+                    targetState = vm.page,
+                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) },
+                    label = "page",
+                ) { page ->
+                    Box(Modifier.fillMaxSize()) {
+                        PageContent(vm, page, wide, roomy)
                     }
                 }
             }
-            if (!wide) {
-                BottomBar(vm)
-            }
+            if (!wide && rootPage) BottomBar(vm)
         }
     }
 }
@@ -133,6 +132,7 @@ private fun PageContent(vm: AppViewModel, page: Page, wide: Boolean, roomy: Bool
         Page.Stock -> StockScreen(vm)
         Page.Shift -> ShiftScreen(vm)
         Page.Settings -> SettingsScreen(vm)
+        Page.More -> MoreScreen(vm)
         Page.ImportData -> ImportScreen(vm)
     }
 }
@@ -201,49 +201,36 @@ private fun Rail(vm: AppViewModel) {
 @Composable
 private fun BottomBar(vm: AppViewModel) {
     val p = Kasku.palette
-    var more by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        Surface(
-            color = p.surface,
-            border = BorderStroke(1.dp, p.line),
-            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+    Surface(
+        color = p.surface,
+        border = BorderStroke(1.dp, p.line),
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            BottomItem(vm, Page.Home, "Beranda", Icons.Outlined.Home, Modifier.weight(1f))
+            BottomItem(vm, Page.Products, "Produk", Icons.Outlined.Inventory2, Modifier.weight(1f))
+            Column(
+                Modifier.weight(1.1f).clip(RoundedCornerShape(14.dp))
+                    .clickable { vm.tab(Page.Kasir) }.padding(vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                BottomItem(vm, Page.Home, "Beranda", Icons.Outlined.Home, Modifier.weight(1f))
-                BottomItem(vm, Page.Products, "Produk", Icons.Outlined.Inventory2, Modifier.weight(1f))
-                Box(Modifier.weight(1.1f), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Surface(
-                            onClick = { vm.tab(Page.Kasir) },
-                            shape = CircleShape, color = p.tomato,
-                            modifier = Modifier.size(50.dp).offset(y = (-9).dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.PointOfSale, "Kasir", Modifier.size(22.dp), tint = Color(0xFFFFF6F1))
-                            }
-                        }
-                        Text(
-                            "Kasir", fontSize = 9.sp,
-                            color = if (vm.page == Page.Kasir) p.tomato else p.muted, modifier = Modifier.offset(y = (-5).dp),
-                        )
+                Surface(shape = CircleShape, color = p.tomato, modifier = Modifier.size(46.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.PointOfSale, "Kasir", Modifier.size(22.dp), tint = Color(0xFFFFF6F1))
                     }
                 }
-                BottomItem(vm, Page.Transactions, "Riwayat", Icons.Outlined.ReceiptLong, Modifier.weight(1f))
-                Column(
-                    Modifier.weight(1f).clickable { more = true }.padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(Icons.Outlined.MoreHoriz, "Lainnya", Modifier.size(20.dp), tint = p.muted)
-                    Text("Lain", fontSize = 9.sp, color = p.muted)
-                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "Kasir", fontSize = 9.sp,
+                    color = if (vm.page == Page.Kasir) p.tomato else p.muted,
+                )
             }
+            BottomItem(vm, Page.Transactions, "Riwayat", Icons.Outlined.ReceiptLong, Modifier.weight(1f))
+            BottomItem(vm, Page.More, "Lain", Icons.Outlined.MoreHoriz, Modifier.weight(1f))
         }
-    }
-    if (more) {
-        MoreSheet(vm) { more = false }
     }
 }
 
@@ -258,61 +245,81 @@ private fun BottomItem(vm: AppViewModel, page: Page, label: String, icon: ImageV
     }
 }
 
+private data class MoreEntry(val label: String, val desc: String, val icon: ImageVector, val page: Page, val detail: Boolean = false)
+
+private val moreEntries = listOf(
+    MoreEntry("Stok", "Opname & pergerakan", Icons.Outlined.ShoppingBag, Page.Stock),
+    MoreEntry("Laporan", "Pendapatan & laba", Icons.Outlined.BarChart, Page.Reports),
+    MoreEntry("Pelanggan", "Bon & kontak", Icons.Outlined.People, Page.Customers),
+    MoreEntry("Shift", "Kas masuk & tutup", Icons.Outlined.Schedule, Page.Shift),
+    MoreEntry("Pengaturan", "Toko, pajak, data", Icons.Outlined.Settings, Page.Settings),
+    MoreEntry("Impor", "Produk & pelanggan", Icons.Outlined.Upload, Page.ImportData, detail = true),
+)
+
 @Composable
-private fun MoreSheet(vm: AppViewModel, onClose: () -> Unit) {
+private fun MoreScreen(vm: AppViewModel) {
     val p = Kasku.palette
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
+            .padding(bottom = 24.dp)
     ) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .35f)).clickable { onClose() }, contentAlignment = Alignment.BottomCenter) {
-            Surface(
-                Modifier.fillMaxWidth().clickable { }, shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-                color = p.bg,
-            ) {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp).navigationBarsPadding()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Menu lain", style = MaterialTheme.typography.headlineSmall, color = p.ink)
-                        Spacer(Modifier.weight(1f))
-                        Surface(onClick = onClose, shape = CircleShape, color = p.surfaceAlt) {
-                            Icon(Icons.Outlined.Close, "Tutup", Modifier.padding(7.dp).size(16.dp), tint = p.ink)
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    val items = listOf(
-                        Triple("Stok", Icons.Outlined.ShoppingBag, Page.Stock),
-                        Triple("Laporan", Icons.Outlined.BarChart, Page.Reports),
-                        Triple("Pelanggan", Icons.Outlined.People, Page.Customers),
-                        Triple("Shift", Icons.Outlined.Schedule, Page.Shift),
-                        Triple("Pengaturan", Icons.Outlined.Settings, Page.Settings),
-                    )
-                    items.chunked(3).forEach { row ->
-                        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            row.forEach { (label, icon, page) ->
-                                Surface(
-                                    onClick = { onClose(); vm.tab(page) }, modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(14.dp), color = p.surface,
-                                    border = BorderStroke(1.dp, p.line),
-                                ) {
-                                    Column(Modifier.padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Icon(icon, label, Modifier.size(19.dp), tint = p.leaf)
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(label, style = MaterialTheme.typography.labelMedium, color = p.ink)
-                                    }
+        TopBar("Menu lain", subtitle = "Yang nggak muat di bar bawah")
+        Spacer(Modifier.height(6.dp))
+        moreEntries.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { entry ->
+                    Surface(
+                        onClick = { if (entry.detail) vm.navigate(entry.page) else vm.tab(entry.page) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(16.dp), color = p.surface,
+                        border = BorderStroke(1.dp, p.line),
+                    ) {
+                        Column(Modifier.padding(15.dp)) {
+                            Surface(shape = CircleShape, color = p.surfaceAlt, modifier = Modifier.size(36.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(entry.icon, entry.label, Modifier.size(18.dp), tint = p.leaf)
                                 }
                             }
-                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                            Spacer(Modifier.height(12.dp))
+                            Text(entry.label, style = MaterialTheme.typography.titleMedium, color = p.ink)
+                            Spacer(Modifier.height(2.dp))
+                            Text(entry.desc, style = MaterialTheme.typography.bodySmall, color = p.muted)
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Surface(shape = RoundedCornerShape(18.dp), color = p.ink, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp)) {
+                Text("DATA LOKAL", style = MaterialTheme.typography.labelSmall, color = p.leaf)
+                Spacer(Modifier.height(6.dp))
+                Text("Semua catatan di HP ini.", style = MaterialTheme.typography.titleLarge, color = p.onLeaf)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Tidak ada cloud, tidak ada akun. Backup rutin biar aman kalau HP hilang.",
+                    style = MaterialTheme.typography.bodySmall, color = p.onLeaf.copy(alpha = .65f),
+                )
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    onClick = { vm.tab(Page.Settings) },
+                    shape = RoundedCornerShape(10.dp), color = p.leaf,
+                ) {
                     Text(
-                        "Kasku 1.0 · data lokal",
-                        style = MaterialTheme.typography.labelSmall, color = p.muted,
-                        modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                        "Atur & backup",
+                        style = MaterialTheme.typography.labelLarge, color = p.onLeaf,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     )
                 }
             }
         }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "Kasku 1.0.2 · data lokal",
+            style = MaterialTheme.typography.labelSmall, color = p.muted,
+            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+        )
     }
 }
 

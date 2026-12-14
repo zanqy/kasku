@@ -79,9 +79,9 @@ fun SetupScreen(vm: AppViewModel) {
                     SetupForm(store, { store = it }, owner, { owner = it }, pin, { pin = it }, pin2, { pin2 = it },
                         address, { address = it }, error) {
                         if (store.isBlank() || owner.isBlank()) { error = "Nama toko dan nama kamu wajib diisi."; return@SetupForm }
-                        if (pin.length < 4) { error = "PIN minimal 4 digit."; return@SetupForm }
+                        if (pin.length < 4) { error = "PIN minimal 4 angka."; return@SetupForm }
                         if (pin != pin2) { error = "PIN dan konfirmasi belum sama."; return@SetupForm }
-                        vm.setup(store, owner, pin, address, "")
+                        vm.setup(store.trim(), owner.trim(), pin, address.trim(), "")
                     }
                 }
             }
@@ -99,9 +99,9 @@ fun SetupScreen(vm: AppViewModel) {
                     SetupForm(store, { store = it }, owner, { owner = it }, pin, { pin = it }, pin2, { pin2 = it },
                         address, { address = it }, error) {
                         if (store.isBlank() || owner.isBlank()) { error = "Nama toko dan nama kamu wajib diisi."; return@SetupForm }
-                        if (pin.length < 4) { error = "PIN minimal 4 digit."; return@SetupForm }
+                        if (pin.length < 4) { error = "PIN minimal 4 angka."; return@SetupForm }
                         if (pin != pin2) { error = "PIN dan konfirmasi belum sama."; return@SetupForm }
-                        vm.setup(store, owner, pin, address, "")
+                        vm.setup(store.trim(), owner.trim(), pin, address.trim(), "")
                     }
                 }
             }
@@ -137,13 +137,13 @@ private fun SetupForm(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             KaskuField(
                 pin, { v -> if (v.length <= 6 && v.all { it.isDigit() }) onPin(v) },
-                "PIN", Modifier.weight(1f), placeholder = "4-6 digit",
+                "PIN", Modifier.weight(1f), placeholder = "4-6 angka",
                 keyboardType = KeyboardType.NumberPassword,
                 visualTransformation = PasswordVisualTransformation(),
             )
             KaskuField(
                 pin2, { v -> if (v.length <= 6 && v.all { it.isDigit() }) onPin2(v) },
-                "Ulangi PIN", Modifier.weight(1f), placeholder = "4-6 digit",
+                "Ulangi PIN", Modifier.weight(1f), placeholder = "4-6 angka",
                 keyboardType = KeyboardType.NumberPassword,
                 visualTransformation = PasswordVisualTransformation(),
             )
@@ -324,6 +324,10 @@ private fun PinPad(
     onSubmit: () -> Unit,
 ) {
     val p = Kasku.palette
+    val pinLength = (selected?.pin?.length ?: 4).coerceIn(4, 6)
+    LaunchedEffect(pin, selected) {
+        if (pin.isNotEmpty() && pin.length == pinLength) onSubmit()
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 360.dp)) {
         Text(greeting(), style = MaterialTheme.typography.labelSmall, color = p.muted)
         Spacer(Modifier.height(6.dp))
@@ -332,7 +336,7 @@ private fun PinPad(
             style = MaterialTheme.typography.headlineMedium, color = p.ink, textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(4.dp))
-        Text("Masukkan PIN untuk membuka kasir.", style = MaterialTheme.typography.bodySmall, color = p.muted)
+        Text("Masukkan PIN $pinLength angka.", style = MaterialTheme.typography.bodySmall, color = p.muted)
         if (vm.users.size > 1) {
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -343,7 +347,7 @@ private fun PinPad(
         }
         Spacer(Modifier.height(22.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (i in 0 until 6) {
+            for (i in 0 until pinLength) {
                 val filled = i < pin.length
                 Box(
                     Modifier.size(14.dp).clip(CircleShape)
