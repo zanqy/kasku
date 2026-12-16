@@ -4,18 +4,22 @@ Kasir pribadi untuk Android. Offline-first: semua produk, transaksi, stok, shift
 
 Dibangun dari nol dengan Kotlin + Jetpack Compose. Bukan salinan kode atau aset aplikasi lain.
 
-## Fitur 1.0
+## Fitur 1.1.0
 
 - **Setup & login PIN** - owner/kasir, PIN 4-6 digit, sesi di perangkat.
-- **Kasir** - grid produk, pencarian, kategori, tipe pesanan (makan di tempat / dibungkus / diantar), keranjang, diskon transaksi, pajak opsional, pembulatan ke 100.
-- **Pembayaran** - tunai, QRIS, transfer, bon; numpad, uang pas, kembalian; split pembayaran belum ada di 1.0.
-- **Struk** - tampilan struk thermal 58mm, stempel LUNAS, bagikan teks ke WhatsApp/aplikasi lain.
-- **Produk** - tambah/ubah/arsip, kategori, harga jual & modal, margin otomatis, stok & minimum stok, barcode (ketik), riwayat stok.
+- **Kasir** - grid produk, pencarian, kategori, tipe pesanan, sheet produk dengan jumlah, modifier/add-on (wajib, pilih 1, multi, tambah harga), harga per tipe pesanan, diskon item + catatan item, diskon transaksi, pajak, pembulatan ke 100.
+- **Open bill** - Simpan pesanan dengan nomor meja, daftar Pesanan Terbuka, Tambah/Bayar/Batalkan, order ditutup otomatis saat dibayar.
+- **Pembayaran** - tunai, QRIS, transfer, bon; metode bisa ditambah/dinonaktifkan; numpad, uang pas, kembalian.
+- **Struk** - tampilan struk thermal 58mm/80mm, Pengaturan Struk (logo, alamat, kasir, diskon, pembayaran, footer, auto cut), stempel LUNAS, bagikan teks.
+- **Produk** - tambah/ubah/arsip, kategori, harga jual & modal, harga Take Away/Delivery, toggle Tanpa Stok, Qty Desimal, Add-on/Modifier + grup, barcode, stok & minimum, riwayat stok.
 - **Stok** - penyesuaian dengan alasan, riwayat pergerakan, filter menipis/habis.
 - **Transaksi** - riwayat per periode, detail, refund penuh (stok kembali), bagikan struk.
 - **Laporan** - pendapatan, transaksi, item, laba kotor, tren harian, produk terlaris, kategori, metode bayar; bagikan ringkasan.
 - **Pelanggan** - data kontak, total belanja, bon/piutang, pembayaran bon bertahap.
-- **Shift** - buka/tutup, modal awal, kas seharusnya, selisih, riwayat shift.
+- **Shift** - buka/tutup, modal awal, kas seharusnya dikurangi pengeluaran tunai, selisih, riwayat shift.
+- **Pengeluaran** - kategori, nominal, metode, catatan, potong kas shift.
+- **Reservasi** - nama, HP, tanggal, jam, tamu, meja; status Menunggu -> Dikonfirmasi -> Duduk -> Selesai/Batal.
+- **Metode pembayaran** - kelola daftar metode aktif/nonaktif.
 - **Pengguna** - tambah owner/kasir, ubah nama.
 - **Data** - backup/restore JSON, impor produk & pelanggan dari CSV, reset data dengan konfirmasi.
 - **Tablet + HP** - sidebar di tablet, bottom bar + keranjang layar penuh di HP.
@@ -77,13 +81,17 @@ app/src/main/java/com/zanqy/kasku/
 
 ## Roadmap menuju parity penuh
 
-- [ ] Varian & modifier produk
+- [x] Modifier/add-on produk
+- [ ] Varian produk
 - [ ] Paket/bundle
-- [ ] Pre-order, reservasi meja, open bill
+- [x] Open bill / pesanan terbuka
+- [x] Reservasi meja
+- [ ] Pre-order
 - [ ] Supplier, PO, penerimaan barang, konsinyasi
 - [ ] Printer Bluetooth ESC/POS (struk, KOT, label)
 - [ ] Cloud sync multi-HP
 - [ ] Lisensi & langganan
+- [x] Pengeluaran + potong kas shift
 - [ ] Laporan lengkap (P&L, COGS, pajak, RFM)
 - [ ] Impor backup `.kasgo`
 
