@@ -88,7 +88,7 @@ class KaskuRepo(context: Context) {
 
     // -------------------------------------------------------------- products
     private val productCols =
-        "p.id, p.name, p.category_id, c.name, p.price, p.cost, p.stock, p.min_stock, p.unit, p.barcode, p.active"
+        "p.id, p.name, p.category_id, c.name, p.price, p.cost, p.stock, p.min_stock, p.unit, p.barcode, p.active, p.price_takeaway, p.price_delivery, p.track_stock, p.allow_decimal, p.has_modifiers"
 
     private fun cursorToProduct(c: Cursor) = Product(
         id = c.getLong(0), name = c.getString(1),
@@ -98,6 +98,11 @@ class KaskuRepo(context: Context) {
         minStock = c.getDouble(7), unit = c.getString(8),
         barcode = if (c.isNull(9)) null else c.getString(9),
         active = c.getInt(10) == 1,
+        priceTakeaway = if (c.isNull(11)) null else c.getLong(11),
+        priceDelivery = if (c.isNull(12)) null else c.getLong(12),
+        trackStock = c.getInt(13) == 1,
+        allowDecimal = c.getInt(14) == 1,
+        hasModifiers = c.getInt(15) == 1,
     )
 
     fun products(query: String = "", categoryId: Long? = null, includeInactive: Boolean = false): List<Product> {
@@ -132,6 +137,11 @@ class KaskuRepo(context: Context) {
             put("unit", p.unit.ifBlank { "pcs" })
             put("barcode", p.barcode?.trim()?.takeIf { it.isNotBlank() })
             put("active", if (p.active) 1 else 0)
+            put("price_takeaway", p.priceTakeaway)
+            put("price_delivery", p.priceDelivery)
+            put("track_stock", if (p.trackStock) 1 else 0)
+            put("allow_decimal", if (p.allowDecimal) 1 else 0)
+            put("has_modifiers", if (p.hasModifiers) 1 else 0)
             put("updated_at", now)
         }
         return if (p.id == 0L) {
@@ -246,7 +256,11 @@ class KaskuRepo(context: Context) {
             "SELECT IFNULL(SUM(total),0) FROM transactions WHERE shift_id=? AND method='CASH' AND status IN ('PAID','REFUND')",
             arrayOf(shift.id.toString())
         )
-        return shift.openingCash + cashSales
+        val cashExpenses = scalarLong(
+            "SELECT IFNULL(SUM(amount),0) FROM expenses WHERE shift_id=? AND deduct_shift=1 AND method='CASH'",
+            arrayOf(shift.id.toString())
+        )
+        return shift.openingCash + cashSales - cashExpenses
     }
 
     fun shiftStats(shiftId: Long): Triple<Long, Long, Int> {
@@ -273,6 +287,31 @@ class KaskuRepo(context: Context) {
         } finally { db.writableDatabase.endTransaction() }
     }
 
+    fun unitPrice(p: Product, orderType: String): Long = when (orderType) {
+        "TAKEAWAY" -> p.priceTakeaway ?: p.price
+        "DELIVERY" -> p.priceDelivery ?: p.price
+        else -> p.price
+    }
+
+    fun cartLineGross(line: CartLine, orderType: String): Long {
+        val unit = unitPrice(line.product, orderType) + line.modifiers.sumOf { it.price }
+        return (unit * line.qty).roundToLong()
+    }
+
+    fun cartLineNet(line: CartLine, orderType: String): Long =
+        (cartLineGross(line, orderType) - line.discount.coerceAtLeast(0)).coerceAtLeast(0)
+
+    private fun modifiersJson(mods: List<SelectedModifier>): String? {
+        if (mods.isEmpty()) return null
+        val arr = JSONArray()
+        mods.forEach { m ->
+            arr.put(JSONObject().apply {
+                put("group", m.groupName); put("option", m.optionName); put("price", m.price)
+            })
+        }
+        return arr.toString()
+    }
+
     fun createSale(
         cart: List<CartLine>,
         discountValue: Long,
@@ -283,16 +322,19 @@ class KaskuRepo(context: Context) {
         orderType: String,
         note: String,
         cashier: String,
+        openOrderId: Long? = null,
     ): TxnWithLines? {
         if (cart.isEmpty()) return null
-        val subtotal = cart.sumOf { (it.product.price * it.qty).roundToLong() }
-        val discount = if (discountPercent) (subtotal * discountValue / 100.0).roundToLong() else discountValue.coerceAtMost(subtotal)
+        val subtotal = cart.sumOf { cartLineGross(it, orderType) }
+        val itemDiscount = cart.sumOf { it.discount.coerceAtLeast(0) }
+        val afterItem = (subtotal - itemDiscount).coerceAtLeast(0)
+        val orderDiscount = if (discountPercent) (afterItem * discountValue / 100.0).roundToLong() else discountValue.coerceAtMost(afterItem)
+        val discount = itemDiscount + orderDiscount
         val base = (subtotal - discount).coerceAtLeast(0)
         val tax = if (prefs.taxEnabled) (base * prefs.taxPercent / 100.0).roundToLong() else 0L
         var total = base + tax
         if (prefs.roundTo100) total = ((total + 99) / 100) * 100
         val change = (paid - total).coerceAtLeast(0)
-        val status = "PAID"
         val now = System.currentTimeMillis()
         val shiftId = activeShift()?.id
         val dbw = db.writableDatabase
@@ -314,28 +356,37 @@ class KaskuRepo(context: Context) {
                 put("method", method)
                 put("order_type", orderType)
                 put("note", note.takeIf { it.isNotBlank() })
-                put("status", status)
+                put("status", "PAID")
             }
             val txnId = dbw.insert("transactions", null, cv)
             cart.forEach { line ->
+                val unit = unitPrice(line.product, orderType) + line.modifiers.sumOf { it.price }
+                val gross = (unit * line.qty).roundToLong()
+                val lineDisc = line.discount.coerceIn(0, gross)
                 dbw.execSQL(
-                    "INSERT INTO transaction_items(transaction_id, product_id, name, price, cost, qty, subtotal) VALUES(?,?,?,?,?,?,?)",
-                    arrayOf(txnId, line.product.id, line.product.name, line.product.price, line.product.cost, line.qty, (line.product.price * line.qty).roundToLong())
+                    "INSERT INTO transaction_items(transaction_id, product_id, name, price, cost, qty, subtotal, note, discount, modifiers_json) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    arrayOf(txnId, line.product.id, line.product.name, unit, line.product.cost, line.qty, gross,
+                        line.note.takeIf { it.isNotBlank() }, lineDisc, modifiersJson(line.modifiers))
                 )
-                dbw.execSQL(
-                    "UPDATE products SET stock=stock-?, updated_at=? WHERE id=?",
-                    arrayOf(line.qty, now, line.product.id)
-                )
-                dbw.execSQL(
-                    "INSERT INTO stock_moves(product_id, delta, type, ref_id, note, created_at) VALUES(?,?,?,?,?,?)",
-                    arrayOf(line.product.id, -line.qty, "SALE", txnId, code, now)
-                )
+                if (line.product.trackStock) {
+                    dbw.execSQL(
+                        "UPDATE products SET stock=stock-?, updated_at=? WHERE id=?",
+                        arrayOf(line.qty, now, line.product.id)
+                    )
+                    dbw.execSQL(
+                        "INSERT INTO stock_moves(product_id, delta, type, ref_id, note, created_at) VALUES(?,?,?,?,?,?)",
+                        arrayOf(line.product.id, -line.qty, "SALE", txnId, code, now)
+                    )
+                }
             }
             if (method == "BON" && customerId != null && total - paid > 0) {
                 dbw.execSQL(
                     "INSERT INTO debts(customer_id, transaction_id, amount, paid, created_at, due_at, status) VALUES(?,?,?,?,?,NULL,'OPEN')",
                     arrayOf(customerId, txnId, total, paid, now)
                 )
+            }
+            if (openOrderId != null) {
+                dbw.execSQL("DELETE FROM open_orders WHERE id=?", arrayOf(openOrderId))
             }
             dbw.setTransactionSuccessful()
             return txnDetail(txnId)
@@ -372,13 +423,15 @@ class KaskuRepo(context: Context) {
             arrayOf(id.toString())
         ).use { c -> if (c.moveToFirst()) cursorToTxn(c) else null } ?: return null
         val lines = db.readableDatabase.rawQuery(
-            "SELECT id, transaction_id, product_id, name, price, cost, qty, subtotal FROM transaction_items WHERE transaction_id=? ORDER BY id",
+            "SELECT id, transaction_id, product_id, name, price, cost, qty, subtotal, note, discount, modifiers_json FROM transaction_items WHERE transaction_id=? ORDER BY id",
             arrayOf(id.toString())
         ).use { c ->
             buildList {
                 while (c.moveToNext()) add(
                     TxnLine(c.getLong(0), c.getLong(1), if (c.isNull(2)) null else c.getLong(2), c.getString(3),
-                        c.getLong(4), c.getLong(5), c.getDouble(6), c.getLong(7))
+                        c.getLong(4), c.getLong(5), c.getDouble(6), c.getLong(7),
+                        if (c.isNull(8)) null else c.getString(8), c.getLong(9),
+                        if (c.isNull(10)) null else c.getString(10))
                 )
             }
         }
@@ -416,7 +469,7 @@ class KaskuRepo(context: Context) {
                     "INSERT INTO transaction_items(transaction_id, product_id, name, price, cost, qty, subtotal) VALUES(?,?,?,?,?,?,?)",
                     arrayOf(refundId, line.productId, line.name, line.price, line.cost, -line.qty, -line.subtotal)
                 )
-                if (line.productId != null) {
+                if (line.productId != null && (product(line.productId)?.trackStock ?: true)) {
                     dbw.execSQL("UPDATE products SET stock=stock+?, updated_at=? WHERE id=?", arrayOf(line.qty, now, line.productId))
                     dbw.execSQL(
                         "INSERT INTO stock_moves(product_id, delta, type, ref_id, note, created_at) VALUES(?,?,?,?,?,?)",
@@ -576,10 +629,262 @@ class KaskuRepo(context: Context) {
 
     fun countProducts(): Int = scalarLong("SELECT COUNT(*) FROM products WHERE active=1", emptyArray()).toInt()
 
+    // ------------------------------------------------------------- modifiers
+    fun allModifierGroups(): List<ModifierGroup> {
+        val groups = mutableListOf<ModifierGroup>()
+        val opts = mutableMapOf<Long, MutableList<ModifierOption>>()
+        db.readableDatabase.rawQuery(
+            "SELECT id, group_id, name, price, cost FROM modifier_options WHERE active=1 ORDER BY sort, id", null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val gid = c.getLong(1)
+                opts.getOrPut(gid) { mutableListOf() }.add(ModifierOption(c.getLong(0), gid, c.getString(2), c.getLong(3), c.getLong(4)))
+            }
+        }
+        db.readableDatabase.rawQuery(
+            "SELECT id, name, required, multi, min_select, max_select FROM modifier_groups ORDER BY sort, id", null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                groups.add(ModifierGroup(id, c.getString(1), c.getInt(2) == 1, c.getInt(3) == 1,
+                    c.getInt(4), c.getInt(5), opts[id] ?: emptyList()))
+            }
+        }
+        return groups
+    }
+
+    fun productModifierGroupIds(productId: Long): List<Long> =
+        db.readableDatabase.rawQuery("SELECT group_id FROM product_modifiers WHERE product_id=?", arrayOf(productId.toString()))
+            .use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+
+    fun setProductModifierGroups(productId: Long, groupIds: List<Long>) {
+        val dbw = db.writableDatabase
+        dbw.beginTransaction()
+        try {
+            dbw.execSQL("DELETE FROM product_modifiers WHERE product_id=?", arrayOf(productId))
+            groupIds.forEach { gid ->
+                dbw.execSQL("INSERT OR IGNORE INTO product_modifiers(product_id, group_id) VALUES(?,?)", arrayOf(productId, gid))
+            }
+            dbw.setTransactionSuccessful()
+        } finally { dbw.endTransaction() }
+    }
+
+    fun modifierGroupsForProduct(productId: Long): List<ModifierGroup> {
+        val all = allModifierGroups()
+        val ids = productModifierGroupIds(productId).toSet()
+        // produk bertanda modifier tanpa pemetaan memakai semua grup default
+        return if (ids.isEmpty()) all else all.filter { it.id in ids }
+    }
+
+    // -------------------------------------------------------- payment methods
+    private fun cursorToMethod(c: Cursor) = PaymentMethod(
+        c.getLong(0), c.getString(1), c.getString(2), c.getString(3),
+        c.getInt(4) == 1, c.getInt(5) == 1, c.getInt(6),
+    )
+
+    fun paymentMethods(includeInactive: Boolean = false): List<PaymentMethod> {
+        val where = if (includeInactive) "" else "WHERE active=1"
+        return db.readableDatabase.rawQuery(
+            "SELECT id, code, name, kind, active, is_default, sort FROM payment_methods $where ORDER BY sort, id", null
+        ).use { c -> buildList { while (c.moveToNext()) add(cursorToMethod(c)) } }
+    }
+
+    fun addPaymentMethod(name: String): Long {
+        val clean = name.trim().uppercase().replace(Regex("[^A-Z0-9]+"), "_").ifBlank { "METODE" }
+        val code = if (paymentMethods(true).any { it.code == clean }) "${clean}_${System.currentTimeMillis() % 1000}" else clean
+        val sort = (paymentMethods(true).maxOfOrNull { it.sort } ?: 0) + 1
+        return db.writableDatabase.insert("payment_methods", null, ContentValues().apply {
+            put("code", code); put("name", name.trim()); put("kind", "OTHER")
+            put("active", 1); put("is_default", 0); put("sort", sort)
+        })
+    }
+
+    fun setPaymentMethodActive(id: Long, active: Boolean) {
+        // minimal satu metode harus tetap aktif
+        val count = scalarLong("SELECT COUNT(*) FROM payment_methods WHERE active=1", emptyArray()).toInt()
+        if (!active) {
+            val target = paymentMethods(true).firstOrNull { it.id == id }
+            if (target?.active == true && count <= 1) return
+        }
+        db.writableDatabase.execSQL("UPDATE payment_methods SET active=? WHERE id=?", arrayOf(if (active) 1 else 0, id))
+    }
+
+    // ------------------------------------------------------------ open orders
+    private fun parseMods(json: String?): List<SelectedModifier> {
+        if (json.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(SelectedModifier(0, o.optString("group"), 0, o.optString("option"), o.optLong("price")))
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun openOrderLines(orderId: Long): List<CartLine> =
+        db.readableDatabase.rawQuery(
+            "SELECT product_id, name, price, cost, qty, discount, note, modifiers_json, id FROM open_order_items WHERE order_id=? ORDER BY id",
+            arrayOf(orderId.toString())
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val pid = if (c.isNull(0)) 0L else c.getLong(0)
+                    val prod = product(pid) ?: Product(
+                        id = pid, name = c.getString(1), categoryId = null, categoryName = null,
+                        price = c.getLong(2), cost = c.getLong(3), stock = 0.0, minStock = 0.0,
+                        unit = "pcs", barcode = null, active = true, trackStock = false,
+                    )
+                    add(CartLine(prod, c.getDouble(4), lineId = c.getLong(8),
+                        modifiers = parseMods(if (c.isNull(7)) null else c.getString(7)),
+                        discount = c.getLong(5), note = if (c.isNull(6)) "" else c.getString(6)))
+                }
+            }
+        }
+
+    fun openOrders(): List<OpenOrder> {
+        val rows = mutableListOf<OpenOrder>()
+        db.readableDatabase.rawQuery(
+            """SELECT o.id, o.code, o.order_type, o.customer_id, c.name, o.table_no, o.note, o.status,
+                      o.created_at, o.updated_at,
+                      IFNULL((SELECT SUM(qty) FROM open_order_items i WHERE i.order_id=o.id),0),
+                      IFNULL((SELECT SUM((price*qty)-discount) FROM open_order_items i WHERE i.order_id=o.id),0)
+               FROM open_orders o LEFT JOIN customers c ON c.id=o.customer_id
+               WHERE o.status='OPEN' ORDER BY o.updated_at DESC""", null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                rows.add(OpenOrder(
+                    id = id, code = c.getString(1), orderType = c.getString(2),
+                    customerId = if (c.isNull(3)) null else c.getLong(3),
+                    customerName = if (c.isNull(4)) null else c.getString(4),
+                    tableNo = if (c.isNull(5)) null else c.getString(5),
+                    note = if (c.isNull(6)) null else c.getString(6),
+                    status = c.getString(7), createdAt = c.getLong(8), updatedAt = c.getLong(9),
+                    itemCount = c.getDouble(10), total = c.getLong(11),
+                    lines = openOrderLines(id),
+                ))
+            }
+        }
+        return rows
+    }
+
+    fun saveOpenOrder(
+        existingId: Long?, lines: List<CartLine>, orderType: String,
+        customerId: Long?, tableNo: String, note: String, cashier: String,
+    ): Long? {
+        if (lines.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        val dbw = db.writableDatabase
+        dbw.beginTransaction()
+        try {
+            val id = if (existingId != null && existingId > 0) {
+                dbw.execSQL(
+                    "UPDATE open_orders SET order_type=?, customer_id=?, table_no=?, note=?, updated_at=? WHERE id=?",
+                    arrayOf(orderType, customerId, tableNo.takeIf { it.isNotBlank() }, note.takeIf { it.isNotBlank() }, now, existingId)
+                )
+                dbw.execSQL("DELETE FROM open_order_items WHERE order_id=?", arrayOf(existingId))
+                existingId
+            } else {
+                val next = scalarLong("SELECT IFNULL(MAX(id),0)+1 FROM open_orders", emptyArray()).toInt()
+                val code = "OB-" + next.toString().padStart(4, '0')
+                dbw.insert("open_orders", null, ContentValues().apply {
+                    put("code", code); put("order_type", orderType); put("customer_id", customerId)
+                    put("table_no", tableNo.takeIf { it.isNotBlank() }); put("note", note.takeIf { it.isNotBlank() })
+                    put("status", "OPEN"); put("created_at", now); put("updated_at", now); put("created_by", cashier)
+                })
+            }
+            lines.forEach { line ->
+                val unit = unitPrice(line.product, orderType) + line.modifiers.sumOf { it.price }
+                dbw.execSQL(
+                    "INSERT INTO open_order_items(order_id, product_id, name, price, cost, qty, discount, note, modifiers_json) VALUES(?,?,?,?,?,?,?,?,?)",
+                    arrayOf(id, line.product.id, line.product.name, unit, line.product.cost, line.qty,
+                        line.discount.coerceAtLeast(0), line.note.takeIf { it.isNotBlank() }, modifiersJson(line.modifiers))
+                )
+            }
+            dbw.setTransactionSuccessful()
+            return id
+        } finally { dbw.endTransaction() }
+    }
+
+    fun deleteOpenOrder(id: Long) {
+        db.writableDatabase.execSQL("DELETE FROM open_orders WHERE id=?", arrayOf(id))
+    }
+
+    // --------------------------------------------------------------- expenses
+    private fun cursorToExpense(c: Cursor) = Expense(
+        c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4),
+        c.getString(5), if (c.isNull(6)) null else c.getString(6),
+        c.getInt(7) == 1, if (c.isNull(8)) null else c.getLong(8), c.getLong(9),
+    )
+
+    fun expenses(limit: Int = 150): List<Expense> = db.readableDatabase.rawQuery(
+        "SELECT id, code, category, description, amount, method, note, deduct_shift, shift_id, created_at FROM expenses ORDER BY created_at DESC LIMIT ?",
+        arrayOf(limit.toString())
+    ).use { c -> buildList { while (c.moveToNext()) add(cursorToExpense(c)) } }
+
+    fun addExpense(category: String, description: String, amount: Long, method: String, note: String, deductShift: Boolean): Long {
+        if (amount <= 0) return -1
+        val day = System.currentTimeMillis().asDayKey().replace("-", "").substring(2)
+        var counter = (db.meta("exp_day") ?: "").let { if (it == day) (db.meta("exp_counter") ?: "0").toIntOrNull() ?: 0 else 0 }
+        counter++
+        db.setMeta("exp_day", day); db.setMeta("exp_counter", counter.toString())
+        val code = "EXP-" + counter.toString().padStart(4, '0')
+        val shift = activeShift()
+        val effectiveDeduct = deductShift && shift != null && method == "CASH"
+        val now = System.currentTimeMillis()
+        return db.writableDatabase.insert("expenses", null, ContentValues().apply {
+            put("code", code); put("category", category.ifBlank { "Lainnya" })
+            put("description", description.trim()); put("amount", amount); put("method", method)
+            put("note", note.takeIf { it.isNotBlank() })
+            put("deduct_shift", if (effectiveDeduct) 1 else 0)
+            put("shift_id", if (effectiveDeduct) shift?.id else null)
+            put("created_at", now)
+        })
+    }
+
+    // ----------------------------------------------------------- reservations
+    private fun cursorToReservation(c: Cursor) = Reservation(
+        c.getLong(0), c.getString(1), if (c.isNull(2)) null else c.getString(2), c.getLong(3),
+        c.getInt(4), if (c.isNull(5)) null else c.getString(5), if (c.isNull(6)) null else c.getString(6),
+        c.getString(7), c.getLong(8), c.getLong(9),
+    )
+
+    fun reservations(): List<Reservation> = db.readableDatabase.rawQuery(
+        "SELECT id, name, phone, at_time, guests, table_no, note, status, created_at, updated_at FROM reservations ORDER BY at_time ASC", null
+    ).use { c -> buildList { while (c.moveToNext()) add(cursorToReservation(c)) } }
+
+    fun saveReservation(
+        id: Long, name: String, phone: String, atTime: Long, guests: Int, tableNo: String, note: String,
+    ): Long {
+        val now = System.currentTimeMillis()
+        val cv = ContentValues().apply {
+            put("name", name.trim()); put("phone", phone.trim().takeIf { it.isNotBlank() })
+            put("at_time", atTime); put("guests", guests); put("table_no", tableNo.trim().takeIf { it.isNotBlank() })
+            put("note", note.trim().takeIf { it.isNotBlank() })
+        }
+        return if (id == 0L) {
+            cv.put("status", "PENDING"); cv.put("created_at", now); cv.put("updated_at", now)
+            db.writableDatabase.insert("reservations", null, cv)
+        } else {
+            cv.put("updated_at", now)
+            db.writableDatabase.update("reservations", cv, "id=?", arrayOf(id.toString()))
+            id
+        }
+    }
+
+    fun setReservationStatus(id: Long, status: String) {
+        db.writableDatabase.execSQL("UPDATE reservations SET status=?, updated_at=? WHERE id=?",
+            arrayOf(status, System.currentTimeMillis(), id))
+    }
+
     // --------------------------------------------------------------- backup
     private val backupTables = listOf(
         "users", "categories", "products", "customers", "shifts", "transactions",
-        "transaction_items", "stock_moves", "debts", "debt_payments", "meta"
+        "transaction_items", "stock_moves", "debts", "debt_payments", "meta",
+        "modifier_groups", "modifier_options", "product_modifiers", "payment_methods",
+        "open_orders", "open_order_items", "expenses", "reservations"
     )
 
     fun exportJson(): String {
@@ -596,6 +901,10 @@ class KaskuRepo(context: Context) {
             put("receipt_footer", prefs.receiptFooter)
             put("require_shift", prefs.requireShift)
             put("round_100", prefs.roundTo100)
+            put("show_logo", prefs.showLogo); put("show_address", prefs.showAddress)
+            put("show_cashier", prefs.showCashier); put("show_discount", prefs.showDiscount)
+            put("show_payment", prefs.showPayment); put("show_footer", prefs.showFooter)
+            put("paper80", prefs.paper80); put("auto_cut", prefs.autoCut)
         }
         root.put("settings", settings)
         val data = JSONObject()
@@ -649,6 +958,7 @@ class KaskuRepo(context: Context) {
                     dbw.insertOrThrow(table, null, cv)
                 }
             }
+            db.seedDefaults()
             root.optJSONObject("settings")?.let { s ->
                 prefs.storeName = s.optString("store_name", prefs.storeName)
                 prefs.storeAddress = s.optString("store_address", "")
@@ -658,6 +968,14 @@ class KaskuRepo(context: Context) {
                 prefs.receiptFooter = s.optString("receipt_footer", "")
                 prefs.requireShift = s.optBoolean("require_shift", true)
                 prefs.roundTo100 = s.optBoolean("round_100", false)
+                prefs.showLogo = s.optBoolean("show_logo", true)
+                prefs.showAddress = s.optBoolean("show_address", true)
+                prefs.showCashier = s.optBoolean("show_cashier", true)
+                prefs.showDiscount = s.optBoolean("show_discount", true)
+                prefs.showPayment = s.optBoolean("show_payment", true)
+                prefs.showFooter = s.optBoolean("show_footer", true)
+                prefs.paper80 = s.optBoolean("paper80", false)
+                prefs.autoCut = s.optBoolean("auto_cut", true)
             }
             dbw.setTransactionSuccessful()
             prefs.logout()
@@ -778,6 +1096,7 @@ class KaskuRepo(context: Context) {
                     price = priceCost.first, cost = priceCost.second,
                     stock = 40.0, minStock = 8.0, unit = "porsi",
                     barcode = null, active = true,
+                    hasModifiers = name in listOf("Nasi Goreng Kampung", "Mie Ayam Spesial", "Ayam Geprek"),
                 )
             )
         }
@@ -793,6 +1112,7 @@ class KaskuRepo(context: Context) {
             dbw.execSQL("INSERT INTO categories(name, sort, created_at) VALUES('Umum',0,?)", arrayOf(System.currentTimeMillis()))
             dbw.execSQL("INSERT INTO meta(key, value) VALUES('txn_day','')")
             dbw.execSQL("INSERT INTO meta(key, value) VALUES('txn_counter','0')")
+            db.seedDefaults()
             dbw.setTransactionSuccessful()
         } finally { dbw.endTransaction() }
         prefs.logout()

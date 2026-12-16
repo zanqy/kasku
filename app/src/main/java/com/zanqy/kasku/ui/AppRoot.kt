@@ -132,6 +132,10 @@ private fun PageContent(vm: AppViewModel, page: Page, wide: Boolean, roomy: Bool
         Page.Stock -> StockScreen(vm)
         Page.Shift -> ShiftScreen(vm)
         Page.Settings -> SettingsScreen(vm)
+        Page.ReceiptSettings -> ReceiptSettingsScreen(vm)
+        Page.Payments -> PaymentsScreen(vm)
+        Page.Expenses -> ExpensesScreen(vm)
+        Page.Reservations -> ReservationsScreen(vm)
         Page.More -> MoreScreen(vm)
         Page.ImportData -> ImportScreen(vm)
     }
@@ -148,6 +152,7 @@ private val railItems = listOf(
     NavItem(Page.Reports, "Laporan", Icons.Outlined.BarChart),
     NavItem(Page.Customers, "Pelanggan", Icons.Outlined.People),
     NavItem(Page.Settings, "Atur", Icons.Outlined.Settings),
+    NavItem(Page.More, "Lain", Icons.Outlined.MoreHoriz),
 )
 
 @Composable
@@ -253,6 +258,10 @@ private val moreEntries = listOf(
     MoreEntry("Pelanggan", "Bon & kontak", Icons.Outlined.People, Page.Customers),
     MoreEntry("Shift", "Kas masuk & tutup", Icons.Outlined.Schedule, Page.Shift),
     MoreEntry("Pengaturan", "Toko, pajak, data", Icons.Outlined.Settings, Page.Settings),
+    MoreEntry("Struk", "Logo, footer, 58/80mm", Icons.Outlined.ReceiptLong, Page.ReceiptSettings, detail = true),
+    MoreEntry("Pembayaran", "Metode aktif", Icons.Outlined.PointOfSale, Page.Payments, detail = true),
+    MoreEntry("Pengeluaran", "Kas keluar & shift", Icons.Outlined.ShoppingBag, Page.Expenses, detail = true),
+    MoreEntry("Reservasi", "Tamu & meja", Icons.Outlined.Schedule, Page.Reservations, detail = true),
     MoreEntry("Impor", "Produk & pelanggan", Icons.Outlined.Upload, Page.ImportData, detail = true),
 )
 
@@ -316,7 +325,7 @@ private fun MoreScreen(vm: AppViewModel) {
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            "Kasku 1.0.2 · data lokal",
+            "Kasku 1.1.0 · data lokal",
             style = MaterialTheme.typography.labelSmall, color = p.muted,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
         )

@@ -177,6 +177,17 @@ fun ProductEditorScreen(vm: AppViewModel) {
     var unit by remember(id) { mutableStateOf(existing?.unit ?: "pcs") }
     var barcode by remember(id) { mutableStateOf(existing?.barcode ?: "") }
     var categoryId by remember(id) { mutableStateOf(existing?.categoryId) }
+    var priceTakeaway by remember(id) { mutableStateOf(existing?.priceTakeaway?.toString() ?: "") }
+    var priceDelivery by remember(id) { mutableStateOf(existing?.priceDelivery?.toString() ?: "") }
+    var trackStock by remember(id) { mutableStateOf(existing?.trackStock ?: true) }
+    var allowDecimal by remember(id) { mutableStateOf(existing?.allowDecimal ?: false) }
+    var hasModifiers by remember(id) { mutableStateOf(existing?.hasModifiers ?: false) }
+    var groupIds by remember(id, vm.modifierGroups) {
+        mutableStateOf(
+            if (existing == null) vm.modifierGroups.map { it.id }
+            else vm.repo.productModifierGroupIds(existing.id).ifEmpty { vm.modifierGroups.map { it.id } }
+        )
+    }
     var error by remember { mutableStateOf<String?>(null) }
     val priceValue = price.toLongOrNull() ?: 0L
     val costValue = cost.toLongOrNull() ?: 0L
@@ -196,7 +207,13 @@ fun ProductEditorScreen(vm: AppViewModel) {
                         stock = stock.toDoubleOrNull() ?: 0.0,
                         minStock = minStock.toDoubleOrNull() ?: 0.0,
                         unit = unit, barcode = barcode.ifBlank { null }, active = existing?.active ?: true,
-                    )
+                        priceTakeaway = priceTakeaway.toLongOrNull(),
+                        priceDelivery = priceDelivery.toLongOrNull(),
+                        trackStock = trackStock,
+                        allowDecimal = allowDecimal,
+                        hasModifiers = hasModifiers,
+                    ),
+                    modifierGroupIds = if (hasModifiers) groupIds else emptyList(),
                 )
                 if (ok) vm.back()
             })
@@ -221,6 +238,34 @@ fun ProductEditorScreen(vm: AppViewModel) {
                     }
                     Spacer(Modifier.height(12.dp))
                     KaskuField(barcode, { barcode = it }, "Barcode (opsional)", placeholder = "Scan atau ketik")
+                    Spacer(Modifier.height(14.dp))
+                    Text("PERILAKU PRODUK", style = MaterialTheme.typography.labelSmall, color = p.muted)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        KaskuChip("Tanpa stok", !trackStock) { trackStock = !trackStock }
+                        KaskuChip("Qty desimal", allowDecimal) { allowDecimal = !allowDecimal }
+                        KaskuChip("Add-on / Modifier", hasModifiers) { hasModifiers = !hasModifiers }
+                    }
+                    if (hasModifiers) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("GRUP ADD-ON YANG DIPAKAI", style = MaterialTheme.typography.labelSmall, color = p.muted)
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            vm.modifierGroups.forEach { g ->
+                                KaskuChip(g.name, g.id in groupIds) {
+                                    groupIds = if (g.id in groupIds) groupIds - g.id else groupIds + g.id
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -240,10 +285,17 @@ fun ProductEditorScreen(vm: AppViewModel) {
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KaskuField(stock, { stock = it.filter { c -> c.isDigit() || c == '.' } }, "Stok", Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
-                        KaskuField(minStock, { minStock = it.filter { c -> c.isDigit() || c == '.' } }, "Min. stok", Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
+                        KaskuField(priceTakeaway, { v -> priceTakeaway = v.filter { it.isDigit() }.take(9) }, "Harga Take Away", Modifier.weight(1f), placeholder = "Sama dengan utama", keyboardType = KeyboardType.Number)
+                        KaskuField(priceDelivery, { v -> priceDelivery = v.filter { it.isDigit() }.take(9) }, "Harga Delivery", Modifier.weight(1f), placeholder = "Sama dengan utama", keyboardType = KeyboardType.Number)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        KaskuField(stock, { stock = it.filter { c -> c.isDigit() || c == '.' } }, "Stok", Modifier.weight(1f), keyboardType = KeyboardType.Decimal, enabled = trackStock)
+                        KaskuField(minStock, { minStock = it.filter { c -> c.isDigit() || c == '.' } }, "Min. stok", Modifier.weight(1f), keyboardType = KeyboardType.Decimal, enabled = trackStock)
                         KaskuField(unit, { unit = it.take(8) }, "Satuan", Modifier.width(82.dp))
                     }
+                    if (!trackStock) Text("Tanpa stok: stok tidak berkurang saat terjual.", style = MaterialTheme.typography.labelSmall, color = p.tomato)
+                    if (allowDecimal) Text("Qty desimal aktif untuk produk ini.", style = MaterialTheme.typography.labelSmall, color = p.muted)
                     Spacer(Modifier.height(12.dp))
                     Surface(shape = RoundedCornerShape(10.dp), color = p.surfaceAlt) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

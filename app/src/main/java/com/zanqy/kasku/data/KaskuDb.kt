@@ -1,5 +1,6 @@
 package com.zanqy.kasku.data
 
+import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
@@ -148,10 +149,175 @@ class KaskuDb(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION)
         )
         db.execSQL("INSERT INTO meta(key, value) VALUES('txn_day','')")
         db.execSQL("INSERT INTO meta(key, value) VALUES('txn_counter','0')")
+        upgradeToV2(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // v1: no migrations yet
+        if (oldVersion < 2) upgradeToV2(db)
+    }
+
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        if (db.version >= 2) {
+            try {
+                db.execSQL("UPDATE payment_methods SET is_default=CASE WHEN code='CASH' THEN 1 ELSE 0 END")
+            } catch (_: Exception) { }
+        }
+    }
+
+    private fun addColumn(db: SQLiteDatabase, table: String, col: String, def: String) {
+        try { db.execSQL("ALTER TABLE $table ADD COLUMN $col $def") } catch (_: Exception) { }
+    }
+
+    private fun upgradeToV2(db: SQLiteDatabase) {
+        addColumn(db, "products", "price_takeaway", "INTEGER")
+        addColumn(db, "products", "price_delivery", "INTEGER")
+        addColumn(db, "products", "track_stock", "INTEGER NOT NULL DEFAULT 1")
+        addColumn(db, "products", "allow_decimal", "INTEGER NOT NULL DEFAULT 0")
+        addColumn(db, "products", "has_modifiers", "INTEGER NOT NULL DEFAULT 0")
+        addColumn(db, "transaction_items", "note", "TEXT")
+        addColumn(db, "transaction_items", "discount", "INTEGER NOT NULL DEFAULT 0")
+        addColumn(db, "transaction_items", "modifiers_json", "TEXT")
+
+        db.execSQL("""CREATE TABLE IF NOT EXISTS modifier_groups(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            required INTEGER NOT NULL DEFAULT 0,
+            multi INTEGER NOT NULL DEFAULT 0,
+            min_select INTEGER NOT NULL DEFAULT 0,
+            max_select INTEGER NOT NULL DEFAULT 1,
+            sort INTEGER NOT NULL DEFAULT 0
+        )""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS modifier_options(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            group_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            price INTEGER NOT NULL DEFAULT 0,
+            cost INTEGER NOT NULL DEFAULT 0,
+            sort INTEGER NOT NULL DEFAULT 0,
+            active INTEGER NOT NULL DEFAULT 1,
+            FOREIGN KEY(group_id) REFERENCES modifier_groups(id) ON DELETE CASCADE
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_modopt_group ON modifier_options(group_id)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS product_modifiers(
+            product_id INTEGER NOT NULL,
+            group_id INTEGER NOT NULL,
+            PRIMARY KEY(product_id, group_id)
+        )""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS payment_methods(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'OTHER',
+            active INTEGER NOT NULL DEFAULT 1,
+            is_default INTEGER NOT NULL DEFAULT 0,
+            sort INTEGER NOT NULL DEFAULT 0
+        )""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS open_orders(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code TEXT NOT NULL,
+            order_type TEXT NOT NULL DEFAULT 'DINE_IN',
+            customer_id INTEGER,
+            table_no TEXT,
+            note TEXT,
+            status TEXT NOT NULL DEFAULT 'OPEN',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            created_by TEXT
+        )""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS open_order_items(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_id INTEGER NOT NULL,
+            product_id INTEGER,
+            name TEXT NOT NULL,
+            price INTEGER NOT NULL,
+            cost INTEGER NOT NULL DEFAULT 0,
+            qty REAL NOT NULL,
+            discount INTEGER NOT NULL DEFAULT 0,
+            note TEXT,
+            modifiers_json TEXT,
+            FOREIGN KEY(order_id) REFERENCES open_orders(id) ON DELETE CASCADE
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_open_items_order ON open_order_items(order_id)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS expenses(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'Lainnya',
+            description TEXT NOT NULL,
+            amount INTEGER NOT NULL,
+            method TEXT NOT NULL DEFAULT 'CASH',
+            note TEXT,
+            deduct_shift INTEGER NOT NULL DEFAULT 1,
+            shift_id INTEGER,
+            created_at INTEGER NOT NULL
+        )""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS reservations(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            phone TEXT,
+            at_time INTEGER NOT NULL,
+            guests INTEGER NOT NULL DEFAULT 2,
+            table_no TEXT,
+            note TEXT,
+            status TEXT NOT NULL DEFAULT 'PENDING',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        )""")
+
+        val groups = db.rawQuery("SELECT COUNT(*) FROM modifier_groups", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        if (groups == 0) seedModifierGroups(db)
+        val methods = db.rawQuery("SELECT COUNT(*) FROM payment_methods", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        if (methods == 0) {
+            seedPaymentMethod(db, "CASH", "Cash", "CASH", 1, 0)
+            seedPaymentMethod(db, "QRIS", "QRIS", "QRIS", 0, 1)
+            seedPaymentMethod(db, "TRANSFER", "Transfer Bank", "TRANSFER", 0, 2)
+            seedPaymentMethod(db, "BON", "Bon", "BON", 0, 3)
+        }
+    }
+
+    fun seedDefaults() {
+        val dbw = writableDatabase
+        val groups = dbw.rawQuery("SELECT COUNT(*) FROM modifier_groups", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        if (groups == 0) seedModifierGroups(dbw)
+        val methods = dbw.rawQuery("SELECT COUNT(*) FROM payment_methods", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        if (methods == 0) {
+            seedPaymentMethod(dbw, "CASH", "Cash", "CASH", 1, 0)
+            seedPaymentMethod(dbw, "QRIS", "QRIS", "QRIS", 0, 1)
+            seedPaymentMethod(dbw, "TRANSFER", "Transfer Bank", "TRANSFER", 0, 2)
+            seedPaymentMethod(dbw, "BON", "Bon", "BON", 0, 3)
+        }
+    }
+
+    private fun seedPaymentMethod(db: SQLiteDatabase, code: String, name: String, kind: String, isDefault: Int, sort: Int) {
+        db.insert("payment_methods", null, ContentValues().apply {
+            put("code", code); put("name", name); put("kind", kind)
+            put("active", 1); put("is_default", isDefault); put("sort", sort)
+        })
+    }
+
+    private fun seedModifierGroups(db: SQLiteDatabase) {
+        data class SeedGroup(val name: String, val required: Int, val multi: Int, val min: Int, val max: Int, val opts: List<Pair<String, Long>>)
+        val defs = listOf(
+            SeedGroup("Level Pedas", 1, 0, 1, 1, listOf(
+                "Bocil" to 0L, "Level 0.5" to 2000L, "Level 1" to 2000L, "Level 2" to 3000L,
+                "Level 3" to 4000L, "Level 4" to 5000L, "Level 5" to 5500L)),
+            SeedGroup("Kuah", 0, 0, 0, 1, listOf("Nyemek" to 0L, "Sedang" to 0L, "Berkuah" to 0L)),
+            SeedGroup("Rasa", 0, 1, 0, 5, listOf(
+                "Gurih" to 0L, "Manis Gurih" to 0L, "Asin Gurih" to 0L, "Kencur" to 0L, "Keju Creamy" to 0L)),
+            SeedGroup("Telur", 0, 0, 0, 1, listOf("Utuh" to 0L, "Orak-arik" to 0L)),
+        )
+        defs.forEachIndexed { gi, g ->
+            val gid = db.insert("modifier_groups", null, ContentValues().apply {
+                put("name", g.name); put("required", g.required); put("multi", g.multi)
+                put("min_select", g.min); put("max_select", g.max); put("sort", gi)
+            })
+            g.opts.forEachIndexed { oi, (oname, oprice) ->
+                db.insert("modifier_options", null, ContentValues().apply {
+                    put("group_id", gid); put("name", oname); put("price", oprice)
+                    put("cost", 0); put("sort", oi); put("active", 1)
+                })
+            }
+        }
     }
 
     fun meta(key: String): String? =
@@ -168,6 +334,6 @@ class KaskuDb(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION)
 
     companion object {
         const val NAME = "kasku.db"
-        const val VERSION = 1
+        const val VERSION = 2
     }
 }

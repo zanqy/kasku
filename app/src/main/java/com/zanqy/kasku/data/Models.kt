@@ -27,6 +27,11 @@ data class Product(
     val unit: String,
     val barcode: String?,
     val active: Boolean,
+    val priceTakeaway: Long? = null,
+    val priceDelivery: Long? = null,
+    val trackStock: Boolean = true,
+    val allowDecimal: Boolean = false,
+    val hasModifiers: Boolean = false,
 )
 
 data class Customer(
@@ -41,6 +46,10 @@ data class Customer(
 data class CartLine(
     val product: Product,
     val qty: Double,
+    val lineId: Long = 0L,
+    val modifiers: List<SelectedModifier> = emptyList(),
+    val discount: Long = 0L,
+    val note: String = "",
 )
 
 data class Totals(
@@ -49,6 +58,7 @@ data class Totals(
     val tax: Long,
     val total: Long,
     val itemCount: Double,
+    val itemDiscount: Long = 0L,
 )
 
 data class Shift(
@@ -93,6 +103,9 @@ data class TxnLine(
     val cost: Long,
     val qty: Double,
     val subtotal: Long,
+    val note: String? = null,
+    val discount: Long = 0L,
+    val modifiersJson: String? = null,
 )
 
 data class TxnWithLines(
@@ -162,4 +175,12 @@ data class StoreSettings(
     val requireShift: Boolean = true,
     val roundTo100: Boolean = false,
     val cashierName: String = "",
+    val showLogo: Boolean = true,
+    val showAddress: Boolean = true,
+    val showCashier: Boolean = true,
+    val showDiscount: Boolean = true,
+    val showPayment: Boolean = true,
+    val showFooter: Boolean = true,
+    val paper80: Boolean = false,
+    val autoCut: Boolean = true,
 )

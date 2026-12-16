@@ -10,8 +10,14 @@ import com.zanqy.kasku.data.Category
 import com.zanqy.kasku.data.Customer
 import com.zanqy.kasku.data.DashboardData
 import com.zanqy.kasku.data.Debt
+import com.zanqy.kasku.data.Expense
 import com.zanqy.kasku.data.KaskuRepo
+import com.zanqy.kasku.data.ModifierGroup
+import com.zanqy.kasku.data.OpenOrder
+import com.zanqy.kasku.data.PaymentMethod
 import com.zanqy.kasku.data.Product
+import com.zanqy.kasku.data.Reservation
+import com.zanqy.kasku.data.SelectedModifier
 import com.zanqy.kasku.data.ReportData
 import com.zanqy.kasku.data.Shift
 import com.zanqy.kasku.data.StoreSettings
@@ -34,6 +40,10 @@ sealed interface Page {
     data object Customers : Page
     data object Shift : Page
     data object Settings : Page
+    data object ReceiptSettings : Page
+    data object Payments : Page
+    data object Expenses : Page
+    data object Reservations : Page
     data object More : Page
     data object Checkout : Page
     data object ImportData : Page
@@ -63,6 +73,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var users by mutableStateOf<List<User>>(emptyList()); private set
     var activeShift by mutableStateOf<Shift?>(null); private set
     var report by mutableStateOf<ReportData?>(null); private set
+    var openOrders by mutableStateOf<List<OpenOrder>>(emptyList()); private set
+    var paymentMethods by mutableStateOf<List<PaymentMethod>>(emptyList()); private set
+    var expenses by mutableStateOf<List<Expense>>(emptyList()); private set
+    var reservations by mutableStateOf<List<Reservation>>(emptyList()); private set
+    var modifierGroups by mutableStateOf<List<ModifierGroup>>(emptyList()); private set
+    var openOrderId by mutableStateOf<Long?>(null); private set
+    private var lineCounter = System.currentTimeMillis()
 
     var cart by mutableStateOf<List<CartLine>>(emptyList()); private set
     var orderType by mutableStateOf("DINE_IN"); private set
@@ -88,12 +105,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         users = repo.users()
         activeShift = repo.activeShift()
         settings = repo.prefs.store()
+        openOrders = repo.openOrders()
+        paymentMethods = repo.paymentMethods()
+        expenses = repo.expenses()
+        reservations = repo.reservations()
+        modifierGroups = repo.allModifierGroups()
     }
 
     fun refreshCatalog() {
         products = repo.products()
         categories = repo.categories()
         dashboard = repo.dashboard()
+        modifierGroups = repo.allModifierGroups()
     }
 
     fun refreshTransactions() {
@@ -159,10 +182,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun applyOrderType(t: String) { orderType = t }
 
     fun addToCart(p: Product) {
-        val existing = cart.firstOrNull { it.product.id == p.id }
-        cart = if (existing != null) cart.map {
-            if (it.product.id == p.id) it.copy(qty = it.qty + 1) else it
-        } else cart + CartLine(p, 1.0)
+        addLine(p, 1.0, emptyList(), 0L, "")
+    }
+
+    fun addLine(p: Product, qty: Double, modifiers: List<SelectedModifier>, discount: Long = 0L, note: String = "") {
+        lineCounter++
+        cart = cart + CartLine(p, qty, lineCounter, modifiers, discount.coerceAtLeast(0), note)
     }
 
     fun setQty(productId: Long, qty: Double) {
@@ -170,10 +195,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         else cart.map { if (it.product.id == productId) it.copy(qty = qty) else it }
     }
 
+    fun updateLine(lineId: Long, qty: Double, discount: Long, note: String) {
+        cart = if (qty <= 0) cart.filterNot { it.lineId == lineId }
+        else cart.map {
+            if (it.lineId == lineId) {
+                val gross = repo.cartLineGross(it, orderType)
+                it.copy(qty = qty, discount = discount.coerceIn(0, gross), note = note.trim())
+            } else it
+        }
+    }
+
+    fun removeLine(lineId: Long) {
+        cart = cart.filterNot { it.lineId == lineId }
+    }
+
     fun clearCart() {
         cart = emptyList()
         discountValue = 0L
         discountPercent = false
+        openOrderId = null
     }
 
     fun setDiscount(value: Long, percent: Boolean) {
@@ -186,14 +226,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun totals(): Totals {
-        val subtotal = cart.sumOf { (it.product.price * it.qty).roundToLong() }
-        val discount = if (discountPercent) (subtotal * discountValue / 100.0).roundToLong() else discountValue.coerceAtMost(subtotal)
+        val subtotal = cart.sumOf { repo.cartLineGross(it, orderType) }
+        val itemDiscount = cart.sumOf { it.discount.coerceAtLeast(0) }
+        val afterItem = (subtotal - itemDiscount).coerceAtLeast(0)
+        val orderDiscount = if (discountPercent) (afterItem * discountValue / 100.0).roundToLong() else discountValue.coerceAtMost(afterItem)
+        val discount = itemDiscount + orderDiscount
         val base = (subtotal - discount).coerceAtLeast(0)
         val tax = if (settings.taxEnabled) (base * settings.taxPercent / 100.0).roundToLong() else 0L
         var total = base + tax
         if (settings.roundTo100) total = ((total + 99) / 100) * 100
         val items = cart.sumOf { it.qty }
-        return Totals(subtotal, discount, tax, total, items)
+        return Totals(subtotal, discount, tax, total, items, itemDiscount)
     }
 
     fun checkout(
@@ -219,15 +262,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             orderType = orderType,
             note = note,
             cashier = user?.name ?: "Kasir",
+            openOrderId = openOrderId,
         )
         if (result != null) {
             cart = emptyList()
             discountValue = 0L
             discountPercent = false
+            openOrderId = null
             refreshCatalog()
             refreshTransactions()
             refreshCustomers()
             refreshShifts()
+            openOrders = repo.openOrders()
             openReceipt(result.txn.id)
         } else {
             emit("Transaksi gagal disimpan.")
@@ -235,9 +281,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return result
     }
 
-    fun saveProduct(p: Product): Boolean {
+    fun saveProduct(p: Product, modifierGroupIds: List<Long>? = null): Boolean {
         if (p.name.isBlank()) { emit("Nama produk wajib diisi."); return false }
-        repo.saveProduct(p)
+        val savedId = repo.saveProduct(p)
+        if (p.hasModifiers && savedId > 0) {
+            repo.setProductModifierGroups(savedId, modifierGroupIds ?: repo.allModifierGroups().map { it.id })
+        }
         refreshCatalog()
         emit("Produk disimpan.")
         return true
@@ -337,6 +386,83 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         users = repo.users()
         emit("Pengguna ditambahkan.")
     }
+
+    // ---------------------------------------------------------- open orders
+    fun holdOrder(customerId: Long?, tableNo: String, note: String): Boolean {
+        if (cart.isEmpty()) { emit("Keranjang masih kosong."); return false }
+        val id = repo.saveOpenOrder(openOrderId, cart, orderType, customerId, tableNo, note, user?.name ?: "Kasir")
+        if (id == null) { emit("Gagal menyimpan pesanan."); return false }
+        cart = emptyList()
+        discountValue = 0L
+        discountPercent = false
+        openOrderId = null
+        openOrders = repo.openOrders()
+        emit("Pesanan disimpan sebagai open bill.")
+        return true
+    }
+
+    fun loadOpenOrder(id: Long): Boolean {
+        val order = repo.openOrders().firstOrNull { it.id == id } ?: return false
+        cart = order.lines.mapIndexed { index, line ->
+            lineCounter++
+            line.copy(lineId = lineCounter)
+        }
+        orderType = order.orderType
+        openOrderId = order.id
+        openOrders = repo.openOrders()
+        return true
+    }
+
+    fun cancelOpenOrder(id: Long) {
+        repo.deleteOpenOrder(id)
+        openOrders = repo.openOrders()
+        if (openOrderId == id) openOrderId = null
+        emit("Pesanan dibatalkan.")
+    }
+
+    // ------------------------------------------------------- payment methods
+    fun addPaymentMethod(name: String) {
+        if (name.isBlank()) return
+        repo.addPaymentMethod(name)
+        paymentMethods = repo.paymentMethods()
+        emit("Metode pembayaran ditambahkan.")
+    }
+
+    fun togglePaymentMethod(id: Long, active: Boolean) {
+        repo.setPaymentMethodActive(id, active)
+        paymentMethods = repo.paymentMethods()
+    }
+
+    // ------------------------------------------------------------- expenses
+    fun addExpense(category: String, description: String, amount: Long, method: String, note: String, deductShift: Boolean): Boolean {
+        if (amount <= 0) { emit("Nominal pengeluaran harus lebih dari 0."); return false }
+        if (description.isBlank()) { emit("Keterangan wajib diisi."); return false }
+        val id = repo.addExpense(category, description, amount, method, note, deductShift)
+        if (id < 0) { emit("Gagal menyimpan pengeluaran."); return false }
+        expenses = repo.expenses()
+        refreshShifts()
+        dashboard = repo.dashboard()
+        emit("Pengeluaran disimpan.")
+        return true
+    }
+
+    // ---------------------------------------------------------- reservations
+    fun saveReservation(id: Long, name: String, phone: String, atTime: Long, guests: Int, tableNo: String, note: String): Boolean {
+        if (name.isBlank()) { emit("Nama pelanggan wajib diisi."); return false }
+        repo.saveReservation(id, name, phone, atTime, guests, tableNo, note)
+        reservations = repo.reservations()
+        emit(if (id == 0L) "Reservasi dibuat." else "Reservasi diperbarui.")
+        return true
+    }
+
+    fun setReservationStatus(id: Long, status: String) {
+        repo.setReservationStatus(id, status)
+        reservations = repo.reservations()
+    }
+
+    fun modifiersFor(productId: Long): List<ModifierGroup> = repo.modifierGroupsForProduct(productId)
+
+    fun unitPrice(p: Product): Long = repo.unitPrice(p, orderType)
 
     fun emit(msg: String) { message = msg }
     fun clearMessage() { message = null }

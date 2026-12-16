@@ -283,13 +283,13 @@ fun ShiftScreen(vm: AppViewModel) {
                             Text("Kas seharusnya", style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = .7f))
                             Spacer(Modifier.weight(1f))
                             Text(
-                                (active.openingCash + (stats?.first ?: 0L)).asRupiah(),
+                                vm.repo.cashExpected(active).asRupiah(),
                                 fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = fg,
                             )
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Modal awal ${active.openingCash.asRupiah()} + penjualan tunai",
+                            "Modal awal ${active.openingCash.asRupiah()} + penjualan tunai - pengeluaran tunai",
                             style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .5f),
                         )
                     }
@@ -304,7 +304,7 @@ fun ShiftScreen(vm: AppViewModel) {
                         Spacer(Modifier.height(10.dp))
                         KaskuField(note, { note = it }, "Catatan penutupan (opsional)")
                         Spacer(Modifier.height(14.dp))
-                        val expected = active.openingCash + (stats?.first ?: 0L)
+                        val expected = vm.repo.cashExpected(active)
                         val counted = cashText.toLongOrNull()
                         if (counted != null) {
                             Row {
@@ -320,9 +320,9 @@ fun ShiftScreen(vm: AppViewModel) {
                             Spacer(Modifier.height(10.dp))
                         }
                         KaskuButton("Tutup shift", {
-                            val counted = cashText.toLongOrNull() ?: 0L
+                            val counted = cashText.toLongOrNull() ?: return@KaskuButton
                             vm.closeShift(counted, note); cashText = ""; note = ""
-                        }, Modifier.fillMaxWidth(), tone = ButtonTone.Tomato)
+                        }, Modifier.fillMaxWidth(), tone = ButtonTone.Tomato, enabled = counted != null)
                     }
                 }
             }

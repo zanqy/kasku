@@ -32,6 +32,31 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("round_100", false)
         set(v) = sp.edit().putBoolean("round_100", v).apply()
 
+    var showLogo: Boolean
+        get() = sp.getBoolean("rc_show_logo", true)
+        set(v) = sp.edit().putBoolean("rc_show_logo", v).apply()
+    var showAddress: Boolean
+        get() = sp.getBoolean("rc_show_address", true)
+        set(v) = sp.edit().putBoolean("rc_show_address", v).apply()
+    var showCashier: Boolean
+        get() = sp.getBoolean("rc_show_cashier", true)
+        set(v) = sp.edit().putBoolean("rc_show_cashier", v).apply()
+    var showDiscount: Boolean
+        get() = sp.getBoolean("rc_show_discount", true)
+        set(v) = sp.edit().putBoolean("rc_show_discount", v).apply()
+    var showPayment: Boolean
+        get() = sp.getBoolean("rc_show_payment", true)
+        set(v) = sp.edit().putBoolean("rc_show_payment", v).apply()
+    var showFooter: Boolean
+        get() = sp.getBoolean("rc_show_footer", true)
+        set(v) = sp.edit().putBoolean("rc_show_footer", v).apply()
+    var paper80: Boolean
+        get() = sp.getBoolean("rc_paper80", false)
+        set(v) = sp.edit().putBoolean("rc_paper80", v).apply()
+    var autoCut: Boolean
+        get() = sp.getBoolean("rc_auto_cut", true)
+        set(v) = sp.edit().putBoolean("rc_auto_cut", v).apply()
+
     var sessionUserId: Long
         get() = sp.getLong("session_user", -1L)
         set(v) = sp.edit().putLong("session_user", v).apply()
@@ -51,6 +76,14 @@ class Prefs(context: Context) {
         receiptFooter = s.receiptFooter
         requireShift = s.requireShift
         roundTo100 = s.roundTo100
+        showLogo = s.showLogo
+        showAddress = s.showAddress
+        showCashier = s.showCashier
+        showDiscount = s.showDiscount
+        showPayment = s.showPayment
+        showFooter = s.showFooter
+        paper80 = s.paper80
+        autoCut = s.autoCut
     }
 
     fun store(): StoreSettings = StoreSettings(
@@ -63,6 +96,14 @@ class Prefs(context: Context) {
         requireShift = requireShift,
         roundTo100 = roundTo100,
         cashierName = sessionName,
+        showLogo = showLogo,
+        showAddress = showAddress,
+        showCashier = showCashier,
+        showDiscount = showDiscount,
+        showPayment = showPayment,
+        showFooter = showFooter,
+        paper80 = paper80,
+        autoCut = autoCut,
     )
 
     fun hasOwner(): Boolean = sp.getBoolean("has_owner", false)

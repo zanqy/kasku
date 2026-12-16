@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,17 +30,19 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.PointOfSale
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material3.Icon
@@ -65,33 +70,51 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.zanqy.kasku.AppViewModel
 import com.zanqy.kasku.Page
+import com.zanqy.kasku.data.ModifierGroup
 import com.zanqy.kasku.data.Product
+import com.zanqy.kasku.data.SelectedModifier
 import com.zanqy.kasku.data.Totals
+import com.zanqy.kasku.util.asDate
 import com.zanqy.kasku.util.asQty
 import com.zanqy.kasku.util.asRupiah
-import com.zanqy.kasku.util.methodLabel
+import com.zanqy.kasku.util.asTime
+import com.zanqy.kasku.util.orderTypeLabel
 
 @Composable
 fun KasirScreen(vm: AppViewModel, wide: Boolean) {
     val p = Kasku.palette
     var sheet by remember { mutableStateOf(false) }
+    var productSheet by remember { mutableStateOf<Product?>(null) }
+    var openBills by remember { mutableStateOf(false) }
+    var saveOrder by remember { mutableStateOf(false) }
     val totals = vm.totals()
+
     if (wide) {
         Row(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                KasirTop(vm)
-                ProductArea(vm, wide = true, modifier = Modifier.weight(1f))
+                KasirTop(vm, onOpenBills = { openBills = true })
+                ProductArea(vm, wide = true, modifier = Modifier.weight(1f), onProduct = { productSheet = it })
             }
             Box(Modifier.width(340.dp).fillMaxHeight().padding(start = 6.dp, end = 2.dp, bottom = 10.dp)) {
-                CartPanel(vm, totals, onPay = { vm.navigate(Page.Checkout) }, onClose = null)
+                CartPanel(
+                    vm, totals,
+                    onPay = { vm.navigate(Page.Checkout) },
+                    onSave = { saveOrder = true },
+                    onClose = null,
+                )
             }
         }
     } else {
         Column(Modifier.fillMaxSize()) {
-            KasirTop(vm, compact = true)
-            ProductArea(vm, wide = false, modifier = Modifier.weight(1f))
+            KasirTop(vm, compact = true, onOpenBills = { openBills = true })
+            ProductArea(vm, wide = false, modifier = Modifier.weight(1f), onProduct = { productSheet = it })
             AnimatedVisibility(visible = vm.cart.isNotEmpty()) {
-                CartBar(vm, totals, onOpen = { sheet = true }, onPay = { vm.navigate(Page.Checkout) })
+                CartBar(
+                    vm, totals,
+                    onOpen = { sheet = true },
+                    onSave = { saveOrder = true },
+                    onPay = { vm.navigate(Page.Checkout) },
+                )
             }
         }
         if (sheet) {
@@ -111,17 +134,36 @@ fun KasirScreen(vm: AppViewModel, wide: Boolean) {
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        CartPanel(vm, vm.totals(), onPay = { sheet = false; vm.navigate(Page.Checkout) }, onClose = { sheet = false }, modifier = Modifier.weight(1f))
+                        CartPanel(
+                            vm, vm.totals(),
+                            onPay = { sheet = false; vm.navigate(Page.Checkout) },
+                            onSave = { sheet = false; saveOrder = true },
+                            onClose = { sheet = false },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
             BackHandler { sheet = false }
         }
     }
+
+    productSheet?.let { product ->
+        ProductSheet(vm, product, onClose = { productSheet = null })
+    }
+    if (openBills) {
+        OpenOrdersDialog(vm, onClose = { openBills = false }, onPay = {
+            openBills = false
+            vm.navigate(Page.Checkout)
+        })
+    }
+    if (saveOrder) {
+        SaveOrderDialog(vm, onClose = { saveOrder = false })
+    }
 }
 
 @Composable
-private fun KasirTop(vm: AppViewModel, compact: Boolean = false) {
+private fun KasirTop(vm: AppViewModel, compact: Boolean = false, onOpenBills: () -> Unit) {
     val p = Kasku.palette
     Column(Modifier.fillMaxWidth().padding(horizontal = if (compact) 16.dp else 26.dp).padding(top = if (compact) 4.dp else 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -129,11 +171,23 @@ private fun KasirTop(vm: AppViewModel, compact: Boolean = false) {
                 Text("Kasir", style = if (compact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall, color = p.ink)
                 Text(
                     if (vm.cart.isEmpty()) "Pilih produk untuk mulai."
-                    else "${vm.cart.size} jenis · ${vm.totals().itemCount.asQty()} item",
+                    else "${vm.cart.size} jenis · ${vm.totals().itemCount.asQty()} item" +
+                        if (vm.openOrderId != null) " · open bill" else "",
                     style = MaterialTheme.typography.bodySmall, color = p.muted,
                 )
             }
-            ShiftChip(vm) { vm.navigate(Page.Shift) }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (vm.openOrders.isNotEmpty()) {
+                    Surface(onClick = onOpenBills, shape = RoundedCornerShape(10.dp), color = p.tomato.copy(alpha = .12f)) {
+                        Row(Modifier.padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.ReceiptLong, null, Modifier.size(13.dp), tint = p.tomato)
+                            Spacer(Modifier.width(4.dp))
+                            Text("${vm.openOrders.size}", style = MaterialTheme.typography.labelMedium, color = p.tomato)
+                        }
+                    }
+                }
+                ShiftChip(vm) { vm.navigate(Page.Shift) }
+            }
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -165,7 +219,7 @@ private fun ShiftChip(vm: AppViewModel, onClick: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProductArea(vm: AppViewModel, wide: Boolean, modifier: Modifier = Modifier) {
+private fun ProductArea(vm: AppViewModel, wide: Boolean, modifier: Modifier = Modifier, onProduct: (Product) -> Unit) {
     val p = Kasku.palette
     val filtered = remember(vm.products, vm.search, vm.selectedCategory) {
         vm.products.filter { prod ->
@@ -208,9 +262,8 @@ private fun ProductArea(vm: AppViewModel, wide: Boolean, modifier: Modifier = Mo
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(filtered, key = { it.id }) { product ->
-                    ProductTile(product, vm.cart.firstOrNull { it.product.id == product.id }?.qty ?: 0.0) {
-                        vm.addToCart(product)
-                    }
+                    val inCart = vm.cart.filter { it.product.id == product.id }.sumOf { it.qty }
+                    ProductTile(product, inCart, vm.unitPrice(product)) { onProduct(product) }
                 }
             }
         }
@@ -218,10 +271,10 @@ private fun ProductArea(vm: AppViewModel, wide: Boolean, modifier: Modifier = Mo
 }
 
 @Composable
-private fun ProductTile(product: Product, inCart: Double, onClick: () -> Unit) {
+private fun ProductTile(product: Product, inCart: Double, price: Long, onClick: () -> Unit) {
     val p = Kasku.palette
     val haptic = LocalHapticFeedback.current
-    val low = product.minStock > 0 && product.stock <= product.minStock
+    val low = product.trackStock && product.minStock > 0 && product.stock <= product.minStock
     Surface(
         onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick() },
         shape = RoundedCornerShape(16.dp), color = p.surface, border = BorderStroke(1.dp, p.line),
@@ -249,13 +302,16 @@ private fun ProductTile(product: Product, inCart: Double, onClick: () -> Unit) {
                 }
             }
             Spacer(Modifier.weight(1f))
+            if (product.hasModifiers) {
+                Text("ADD ON", style = MaterialTheme.typography.labelSmall, color = p.tomato, fontSize = 8.sp)
+            }
             Text(
                 product.name, style = MaterialTheme.typography.titleSmall, color = p.ink,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp,
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                "${product.stock.asQty()} ${product.unit}",
+                if (product.trackStock) "${product.stock.asQty()} ${product.unit}" else "Unlimited",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (low) p.danger else p.muted,
                 maxLines = 1,
@@ -263,7 +319,7 @@ private fun ProductTile(product: Product, inCart: Double, onClick: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    product.price.asRupiah(), fontFamily = FontFamily.Serif,
+                    price.asRupiah(), fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold, fontSize = 14.sp, color = p.ink,
                     modifier = Modifier.weight(1f), maxLines = 1,
                 )
@@ -276,16 +332,19 @@ private fun ProductTile(product: Product, inCart: Double, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CartPanel(
     vm: AppViewModel,
     totals: Totals,
     onPay: () -> Unit,
+    onSave: () -> Unit,
     onClose: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val p = Kasku.palette
     var showDiscount by remember { mutableStateOf(false) }
+    var editLineId by remember { mutableStateOf<Long?>(null) }
     Surface(
         modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = p.surface,
         border = BorderStroke(1.dp, p.line),
@@ -296,6 +355,10 @@ fun CartPanel(
                 if (vm.cart.isNotEmpty()) {
                     Spacer(Modifier.width(8.dp))
                     StatusPill("${vm.cart.size}", StatusTone.Neutral)
+                }
+                if (vm.openOrderId != null) {
+                    Spacer(Modifier.width(6.dp))
+                    StatusPill("open bill", StatusTone.Warn)
                 }
                 Spacer(Modifier.weight(1f))
                 if (vm.cart.isNotEmpty()) {
@@ -320,24 +383,42 @@ fun CartPanel(
                 }
             } else {
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    items(vm.cart, key = { it.product.id }) { line ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    line.product.name, style = MaterialTheme.typography.titleSmall,
-                                    color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    "${line.product.price.asRupiah()} · ${line.qty.asQty()} ${line.product.unit}",
-                                    style = MaterialTheme.typography.bodySmall, color = p.muted,
-                                )
+                    items(vm.cart, key = { it.lineId }) { line ->
+                        val unit = vm.unitPrice(line.product) + line.modifiers.sumOf { it.price }
+                        val gross = unit * line.qty
+                        val net = (gross - line.discount).coerceAtLeast(0.0).toLong()
+                        Column(
+                            Modifier.fillMaxWidth().clickable { editLineId = line.lineId }.padding(vertical = 7.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        line.product.name, style = MaterialTheme.typography.titleSmall,
+                                        color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (line.modifiers.isNotEmpty()) {
+                                        Text(
+                                            line.modifiers.joinToString(" · ") { it.optionName },
+                                            style = MaterialTheme.typography.labelSmall, color = p.leaf, maxLines = 2,
+                                        )
+                                    }
+                                    Text(
+                                        "${unit.asRupiah()} × ${line.qty.asQty()}",
+                                        style = MaterialTheme.typography.labelSmall, color = p.muted,
+                                    )
+                                    if (line.discount > 0) {
+                                        Text("Diskon -${line.discount.asRupiah()}", style = MaterialTheme.typography.labelSmall, color = p.tomato)
+                                    }
+                                    if (line.note.isNotBlank()) {
+                                        Text("Catatan: ${line.note}", style = MaterialTheme.typography.labelSmall, color = p.muted, maxLines = 2)
+                                    }
+                                }
+                                QtyStepper(line.qty, "", compact = true) {
+                                    vm.updateLine(line.lineId, it, line.discount, line.note)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(net.asRupiah(), style = MaterialTheme.typography.titleSmall, color = p.ink)
                             }
-                            QtyStepper(line.qty, line.product.unit, compact = true) { vm.setQty(line.product.id, it) }
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                (line.product.price * line.qty).toLong().asRupiah(),
-                                style = MaterialTheme.typography.titleSmall, color = p.ink,
-                            )
                         }
                     }
                 }
@@ -350,7 +431,7 @@ fun CartPanel(
                 ) { showDiscount = true }.padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Diskon", style = MaterialTheme.typography.bodyMedium, color = p.muted)
+                Text("Diskon pesanan", style = MaterialTheme.typography.bodyMedium, color = p.muted)
                 Spacer(Modifier.weight(1f))
                 Text(
                     if (vm.discountValue == 0L) "Tambah" else if (vm.discountPercent) "${vm.discountValue}%" else vm.discountValue.asRupiah(),
@@ -358,7 +439,9 @@ fun CartPanel(
                 )
             }
             SummaryLine("Subtotal", totals.subtotal)
-            if (totals.discount > 0) SummaryLine("Diskon", -totals.discount, accent = p.tomato)
+            if (totals.itemDiscount > 0) SummaryLine("Diskon item", -totals.itemDiscount, accent = p.tomato)
+            val orderDisc = totals.discount - totals.itemDiscount
+            if (orderDisc > 0) SummaryLine("Diskon pesanan", -orderDisc, accent = p.tomato)
             if (totals.tax > 0) SummaryLine("Pajak (${vm.settings.taxPercent}%)", totals.tax)
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.Bottom) {
@@ -370,11 +453,16 @@ fun CartPanel(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            KaskuButton(
-                if (vm.cart.isEmpty()) "Belum ada item" else "Bayar",
-                onPay, Modifier.fillMaxWidth(), enabled = vm.cart.isNotEmpty(),
-                icon = Icons.Outlined.PointOfSale,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                KaskuButton(
+                    "Simpan", onSave, Modifier.weight(1f), enabled = vm.cart.isNotEmpty(),
+                    tone = ButtonTone.Soft,
+                )
+                KaskuButton(
+                    "Bayar", onPay, Modifier.weight(1.25f), enabled = vm.cart.isNotEmpty(),
+                    icon = Icons.Outlined.PointOfSale,
+                )
+            }
             if (vm.settings.requireShift && vm.activeShift == null && vm.cart.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -386,6 +474,10 @@ fun CartPanel(
     }
     if (showDiscount) {
         DiscountDialog(vm) { showDiscount = false }
+    }
+    val editing = vm.cart.firstOrNull { it.lineId == editLineId }
+    if (editing != null) {
+        LineDialog(vm, editing) { editLineId = null }
     }
 }
 
@@ -400,12 +492,12 @@ private fun SummaryLine(label: String, amount: Long, accent: Color? = null) {
 }
 
 @Composable
-private fun CartBar(vm: AppViewModel, totals: Totals, onOpen: () -> Unit, onPay: () -> Unit) {
+private fun CartBar(vm: AppViewModel, totals: Totals, onOpen: () -> Unit, onSave: () -> Unit, onPay: () -> Unit) {
     val p = Kasku.palette
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
             .clip(RoundedCornerShape(18.dp)).background(p.ink)
-            .clickable { onOpen() }.padding(horizontal = 16.dp, vertical = 12.dp),
+            .clickable { onOpen() }.padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -422,10 +514,17 @@ private fun CartBar(vm: AppViewModel, totals: Totals, onOpen: () -> Unit, onPay:
                 fontSize = 17.sp, color = if (p.isDark) p.bg else p.surface,
             )
         }
+        Surface(onClick = onSave, shape = RoundedCornerShape(10.dp), color = p.surfaceAlt) {
+            Text(
+                "SIMPAN", style = MaterialTheme.typography.labelMedium,
+                color = p.ink, modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp),
+            )
+        }
+        Spacer(Modifier.width(7.dp))
         Surface(onClick = onPay, shape = RoundedCornerShape(10.dp), color = p.onLeaf) {
             Text(
                 "BAYAR", style = MaterialTheme.typography.labelLarge,
-                color = p.leafDeep, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                color = p.leafDeep, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             )
         }
     }
@@ -438,10 +537,10 @@ private fun DiscountDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf(if (vm.discountValue == 0L) "" else vm.discountValue.toString()) }
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(22.dp), color = p.bg) {
-            Column(Modifier.padding(22.dp).width(320.dp)) {
+            Column(Modifier.padding(22.dp).width(320.dp).imePadding()) {
                 Text("Diskon pesanan", style = MaterialTheme.typography.headlineSmall, color = p.ink)
                 Spacer(Modifier.height(4.dp))
-                Text("Berlaku untuk total, bukan per item.", style = MaterialTheme.typography.bodySmall, color = p.muted)
+                Text("Dihitung setelah diskon per item.", style = MaterialTheme.typography.bodySmall, color = p.muted)
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     KaskuChip("Rupiah", !percent) { percent = false }
@@ -456,6 +555,300 @@ private fun DiscountDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                     KaskuButton("Terapkan", {
                         vm.setDiscount(text.toLongOrNull() ?: 0L, percent); onDismiss()
                     }, Modifier.weight(1.3f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LineDialog(vm: AppViewModel, line: com.zanqy.kasku.data.CartLine, onClose: () -> Unit) {
+    val p = Kasku.palette
+    val unit = vm.unitPrice(line.product) + line.modifiers.sumOf { it.price }
+    val gross = unit * line.qty
+    var qty by remember(line.lineId) { mutableStateOf(line.qty) }
+    var disc by remember(line.lineId) { mutableStateOf(if (line.discount > 0) line.discount.toString() else "") }
+    var note by remember(line.lineId) { mutableStateOf(line.note) }
+    Dialog(onDismissRequest = onClose) {
+        Surface(shape = RoundedCornerShape(22.dp), color = p.bg) {
+            Column(Modifier.padding(20.dp).width(340.dp).imePadding().verticalScroll(rememberScrollState())) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Ubah item", style = MaterialTheme.typography.headlineSmall, color = p.ink, modifier = Modifier.weight(1f))
+                    StatusPill(unit.asRupiah(), StatusTone.Neutral)
+                }
+                Text(line.product.name, style = MaterialTheme.typography.titleSmall, color = p.muted)
+                if (line.modifiers.isNotEmpty()) {
+                    Text(line.modifiers.joinToString(" · ") { it.optionName }, style = MaterialTheme.typography.labelSmall, color = p.leaf)
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("JUMLAH", style = MaterialTheme.typography.labelSmall, color = p.muted)
+                        Text("Subtotal ${(unit * qty).toLong().asRupiah()}", style = MaterialTheme.typography.bodySmall, color = p.ink)
+                    }
+                    QtyStepper(qty, line.product.unit) { qty = it.coerceAtLeast(1.0) }
+                }
+                Spacer(Modifier.height(14.dp))
+                KaskuField(disc, { v -> disc = v.filter { it.isDigit() }.take(9) }, "Diskon item (Rp)", placeholder = "0", keyboardType = KeyboardType.Number)
+                Spacer(Modifier.height(10.dp))
+                KaskuField(note, { note = it }, "Catatan item", placeholder = "Contoh: tanpa sambal")
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KaskuButton("Hapus", { vm.removeLine(line.lineId); onClose() }, Modifier.weight(1f), tone = ButtonTone.Tomato)
+                    KaskuButton("Simpan", {
+                        vm.updateLine(line.lineId, qty, disc.toLongOrNull() ?: 0L, note); onClose()
+                    }, Modifier.weight(1.2f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProductSheet(vm: AppViewModel, product: Product, onClose: () -> Unit) {
+    val p = Kasku.palette
+    val groups = remember(product.id, vm.modifierGroups) {
+        if (product.hasModifiers) vm.modifiersFor(product.id) else emptyList()
+    }
+    var qty by remember(product.id) { mutableStateOf(1.0) }
+    var note by remember(product.id) { mutableStateOf("") }
+    var picked by remember(product.id) { mutableStateOf<Map<Long, Set<Long>>>(emptyMap()) }
+
+    fun toggle(g: ModifierGroup, optId: Long) {
+        val cur = picked[g.id] ?: emptySet()
+        val next = if (g.multi) {
+            if (optId in cur) cur - optId
+            else if (g.maxSelect > 0 && cur.size >= g.maxSelect) cur else cur + optId
+        } else {
+            if (optId in cur && !g.required) emptySet() else setOf(optId)
+        }
+        picked = picked + (g.id to next)
+    }
+
+    val selected: List<SelectedModifier> = groups.flatMap { g ->
+        val ids = picked[g.id] ?: emptySet()
+        g.options.filter { it.id in ids }.map { SelectedModifier(g.id, g.name, it.id, it.name, it.price) }
+    }
+    val valid = groups.all { g ->
+        val count = (picked[g.id] ?: emptySet()).size
+        if (g.required) count >= maxOf(1, g.minSelect) else count >= g.minSelect
+    }
+    val base = vm.unitPrice(product)
+    val unit = base + selected.sumOf { it.price }
+    val subtotal = unit * qty
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .45f)).clickable { onClose() }, contentAlignment = Alignment.BottomCenter) {
+            Surface(
+                Modifier.widthIn(max = 560.dp).fillMaxWidth().fillMaxHeight(0.92f).clickable { },
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), color = p.bg,
+            ) {
+                Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
+                    Column(Modifier.padding(horizontal = 18.dp).padding(top = 16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(product.name, style = MaterialTheme.typography.headlineSmall, color = p.ink)
+                                Text(
+                                    orderTypeLabel(vm.orderType) + " · " + base.asRupiah() +
+                                        if (!product.trackStock) " · tanpa stok" else " · stok ${product.stock.asQty()} ${product.unit}",
+                                    style = MaterialTheme.typography.bodySmall, color = p.muted,
+                                )
+                            }
+                            Surface(onClick = onClose, shape = CircleShape, color = p.surfaceAlt) {
+                                Icon(Icons.Outlined.Close, "Tutup", Modifier.padding(7.dp).size(17.dp), tint = p.ink)
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("JUMLAH", style = MaterialTheme.typography.labelSmall, color = p.muted)
+                                Text(if (qty <= 1.0) "1 item" else "${qty.asQty()} item", style = MaterialTheme.typography.titleSmall, color = p.ink)
+                            }
+                            QtyStepper(qty, product.unit) { qty = it.coerceAtLeast(1.0) }
+                        }
+                    }
+                    Column(
+                        Modifier.weight(1f).verticalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp)
+                    ) {
+                        groups.forEach { g ->
+                            Spacer(Modifier.height(14.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(g.name.uppercase(), style = MaterialTheme.typography.labelSmall, color = p.ink, modifier = Modifier.weight(1f))
+                                StatusPill(
+                                    if (g.required) "Wajib" else if (g.multi) "Multi pilih" else "Pilih 1",
+                                    if (g.required) StatusTone.Warn else StatusTone.Neutral,
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Surface(shape = RoundedCornerShape(14.dp), color = p.surface, border = BorderStroke(1.dp, p.line)) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    g.options.forEachIndexed { i, opt ->
+                                        if (i > 0) DottedRule(Modifier.padding(horizontal = 12.dp))
+                                        val on = opt.id in (picked[g.id] ?: emptySet())
+                                        Row(
+                                            Modifier.fillMaxWidth().clickable { toggle(g, opt.id) }.padding(horizontal = 12.dp, vertical = 11.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(
+                                                Modifier.size(18.dp).clip(CircleShape).background(if (on) p.leaf else p.surfaceAlt),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (on) Text("✓", color = p.onLeaf, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(opt.name, style = MaterialTheme.typography.bodyMedium, color = p.ink, modifier = Modifier.weight(1f))
+                                            if (opt.price > 0) Text("+${opt.price.asRupiah()}", style = MaterialTheme.typography.labelMedium, color = p.leaf)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        KaskuField(note, { note = it }, "Catatan item (opsional)", placeholder = "Contoh: tanpa sambal")
+                        Spacer(Modifier.height(16.dp))
+                    }
+                    Surface(color = p.bg, shadowElevation = 8.dp) {
+                        Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("SUBTOTAL", style = MaterialTheme.typography.labelSmall, color = p.muted)
+                                    Text(
+                                        subtotal.toLong().asRupiah(), fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
+                                        fontSize = 24.sp, color = p.ink,
+                                    )
+                                }
+                                KaskuButton("Batal", onClose, Modifier.weight(0.9f), tone = ButtonTone.Ghost)
+                                Spacer(Modifier.width(8.dp))
+                                KaskuButton(
+                                    "Tambah", {
+                                        vm.addLine(product, qty, selected, 0L, note); onClose()
+                                    }, Modifier.weight(1.1f), enabled = valid && qty > 0,
+                                    icon = Icons.Outlined.Add,
+                                )
+                            }
+                            if (!valid) {
+                                Text(
+                                    "Lengkapi dulu pilihan yang wajib.",
+                                    style = MaterialTheme.typography.labelSmall, color = p.tomato,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SaveOrderDialog(vm: AppViewModel, onClose: () -> Unit) {
+    val p = Kasku.palette
+    var table by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    Dialog(onDismissRequest = onClose) {
+        Surface(shape = RoundedCornerShape(22.dp), color = p.bg) {
+            Column(Modifier.padding(20.dp).width(330.dp).imePadding().verticalScroll(rememberScrollState())) {
+                Text("Simpan pesanan", style = MaterialTheme.typography.headlineSmall, color = p.ink)
+                Spacer(Modifier.height(4.dp))
+                Text("Disimpan sebagai open bill. Keranjang dikosongkan dan bisa dibuka lagi nanti.", style = MaterialTheme.typography.bodySmall, color = p.muted)
+                Spacer(Modifier.height(14.dp))
+                KaskuField(table, { table = it }, "Nomor meja (opsional)", placeholder = "Contoh: 5 / VIP-A")
+                Spacer(Modifier.height(10.dp))
+                KaskuField(note, { note = it }, "Catatan pesanan (opsional)", placeholder = "Contoh: antar ke meja outdoor")
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KaskuButton("Batal", onClose, Modifier.weight(1f), tone = ButtonTone.Ghost)
+                    KaskuButton("Simpan", {
+                        if (vm.holdOrder(null, table, note)) onClose()
+                    }, Modifier.weight(1.2f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OpenOrdersDialog(vm: AppViewModel, onClose: () -> Unit, onPay: () -> Unit) {
+    val p = Kasku.palette
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .42f)).clickable { onClose() }, contentAlignment = Alignment.BottomCenter) {
+            Surface(
+                Modifier.fillMaxWidth().clickable { }.imePadding(),
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), color = p.bg,
+            ) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Pesanan Terbuka", style = MaterialTheme.typography.headlineSmall, color = p.ink)
+                            Text(
+                                "${vm.openOrders.size} pesanan aktif · memuat akan mengganti keranjang saat ini",
+                                style = MaterialTheme.typography.bodySmall, color = p.muted,
+                            )
+                        }
+                        Surface(onClick = onClose, shape = CircleShape, color = p.surfaceAlt) {
+                            Icon(Icons.Outlined.Close, "Tutup", Modifier.padding(7.dp).size(17.dp), tint = p.ink)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    if (vm.openOrders.isEmpty()) {
+                        EmptyState("Belum ada open bill.", "Tekan Simpan pada keranjang untuk membuat pesanan terbuka.", icon = Icons.Outlined.ReceiptLong)
+                    } else {
+                        Column(Modifier.height(420.dp).verticalScroll(rememberScrollState())) {
+                            vm.openOrders.forEach { order ->
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp), color = p.surface, border = BorderStroke(1.dp, p.line),
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                                ) {
+                                    Column(Modifier.padding(13.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(order.code, style = MaterialTheme.typography.titleMedium, color = p.ink)
+                                            Spacer(Modifier.width(8.dp))
+                                            if (order.tableNo != null) StatusPill("Meja ${order.tableNo}", StatusTone.Neutral)
+                                            Spacer(Modifier.weight(1f))
+                                            Text(order.updatedAt.asTime(), style = MaterialTheme.typography.labelSmall, color = p.muted)
+                                        }
+                                        Text(
+                                            listOfNotNull(order.customerName ?: "Pelanggan umum", "${order.itemCount.asQty()} item", orderTypeLabel(order.orderType)).joinToString(" · "),
+                                            style = MaterialTheme.typography.bodySmall, color = p.muted,
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        order.lines.take(4).forEach { line ->
+                                            Text(
+                                                "${line.qty.asQty()} × ${line.product.name}" +
+                                                    if (line.modifiers.isNotEmpty()) " (${line.modifiers.joinToString(", ") { it.optionName }})" else "",
+                                                style = MaterialTheme.typography.labelSmall, color = p.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (order.lines.size > 4) Text("+${order.lines.size - 4} item lain", style = MaterialTheme.typography.labelSmall, color = p.muted)
+                                        Spacer(Modifier.height(6.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(order.total.asRupiah(), fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = p.ink)
+                                            Spacer(Modifier.weight(1f))
+                                            Surface(onClick = { vm.cancelOpenOrder(order.id) }, shape = RoundedCornerShape(9.dp), color = p.tomato.copy(alpha = .1f)) {
+                                                Text("Batalkan", style = MaterialTheme.typography.labelMedium, color = p.tomato, modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp))
+                                            }
+                                            Spacer(Modifier.width(6.dp))
+                                            Surface(onClick = { vm.loadOpenOrder(order.id); onClose() }, shape = RoundedCornerShape(9.dp), color = p.surfaceAlt) {
+                                                Text("Tambah", style = MaterialTheme.typography.labelMedium, color = p.ink, modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp))
+                                            }
+                                            Spacer(Modifier.width(6.dp))
+                                            Surface(onClick = { if (vm.loadOpenOrder(order.id)) onPay() }, shape = RoundedCornerShape(9.dp), color = p.leaf) {
+                                                Text("Bayar", style = MaterialTheme.typography.labelMedium, color = p.onLeaf, modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

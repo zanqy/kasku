@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.zanqy.kasku.AppViewModel
 import com.zanqy.kasku.Page
+import com.zanqy.kasku.data.PaymentMethod
 import com.zanqy.kasku.data.TxnWithLines
 import com.zanqy.kasku.util.asDateTime
 import com.zanqy.kasku.util.asQty
@@ -60,13 +61,15 @@ import com.zanqy.kasku.util.buildReceiptText
 import com.zanqy.kasku.util.methodLabel
 import com.zanqy.kasku.util.orderTypeLabel
 import com.zanqy.kasku.util.shareText
+import org.json.JSONArray
 
 @Composable
 fun CheckoutScreen(vm: AppViewModel, wide: Boolean) {
     val p = Kasku.palette
     val totals = vm.totals()
     val context = LocalContext.current
-    var method by remember { mutableStateOf("CASH") }
+    val methods = vm.paymentMethods
+    var method by remember { mutableStateOf(methods.firstOrNull { it.kind == "CASH" }?.code ?: methods.firstOrNull()?.code ?: "CASH") }
     var paidText by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var customerId by remember { mutableStateOf<Long?>(null) }
@@ -74,11 +77,10 @@ fun CheckoutScreen(vm: AppViewModel, wide: Boolean) {
     var error by remember { mutableStateOf<String?>(null) }
 
     val paid = paidText.toLongOrNull() ?: 0L
-    val effectivePaid = when (method) {
-        "CASH" -> paid
-        "BON" -> paid
-        else -> totals.total
-    }
+    val methodKind = methods.firstOrNull { it.code == method }?.kind ?: if (method == "BON") "BON" else "CASH"
+    val isCash = methodKind == "CASH"
+    val isBon = methodKind == "BON"
+    val effectivePaid = if (isCash || isBon) paid else totals.total
     val change = (effectivePaid - totals.total).coerceAtLeast(0)
     val remaining = (totals.total - effectivePaid).coerceAtLeast(0)
     val customer = vm.customers.firstOrNull { it.id == customerId }
@@ -95,15 +97,15 @@ fun CheckoutScreen(vm: AppViewModel, wide: Boolean) {
 
     fun setMethod(m: String) {
         method = m
-        if (m == "CASH") paidText = ""
-        else if (m == "BON") paidText = ""
-        else paidText = totals.total.toString()
+        val kind = methods.firstOrNull { it.code == m }?.kind ?: if (m == "BON") "BON" else "CASH"
+        paidText = if (kind == "CASH" || kind == "BON") "" else totals.total.toString()
         error = null
     }
 
     fun confirm() {
-        if (method == "BON" && customerId == null) { error = "Bon butuh pelanggan. Pilih dulu."; return }
-        if (method != "BON" && effectivePaid < totals.total) { error = "Uang diterima masih kurang."; return }
+        val kind = methods.firstOrNull { it.code == method }?.kind ?: if (method == "BON") "BON" else "CASH"
+        if (kind == "BON" && customerId == null) { error = "Bon butuh pelanggan. Pilih dulu."; return }
+        if (kind != "BON" && effectivePaid < totals.total) { error = "Uang diterima masih kurang."; return }
         val res = vm.checkout(
             discValue = vm.discountValue,
             discPercent = vm.discountPercent,
@@ -137,7 +139,7 @@ fun CheckoutScreen(vm: AppViewModel, wide: Boolean) {
                     PaymentPanel(
                         method, ::setMethod, paidText, { v -> paidText = v.filter { it.isDigit() }.take(9) },
                         totals.total, change, remaining, customer?.name, { showCustomer = true },
-                        error, onChangeMethod = ::setMethod, onConfirm = ::confirm, isBon = method == "BON",
+                        error, onChangeMethod = ::setMethod, onConfirm = ::confirm, isBon = isBon, isCash = isCash, methods = methods,
                     )
                 }
             }
@@ -146,7 +148,7 @@ fun CheckoutScreen(vm: AppViewModel, wide: Boolean) {
                 PaymentPanel(
                     method, ::setMethod, paidText, { v -> paidText = v.filter { it.isDigit() }.take(9) },
                     totals.total, change, remaining, customer?.name, { showCustomer = true },
-                    error, onChangeMethod = ::setMethod, onConfirm = ::confirm, isBon = method == "BON",
+                    error, onChangeMethod = ::setMethod, onConfirm = ::confirm, isBon = isBon, isCash = isCash, methods = methods,
                 )
                 Spacer(Modifier.height(20.dp))
             }
@@ -222,6 +224,8 @@ private fun PaymentPanel(
     onChangeMethod: (String) -> Unit,
     onConfirm: () -> Unit,
     isBon: Boolean,
+    isCash: Boolean,
+    methods: List<PaymentMethod>,
 ) {
     val p = Kasku.palette
     Column {
@@ -235,9 +239,7 @@ private fun PaymentPanel(
         Text("METODE", style = MaterialTheme.typography.labelSmall, color = p.muted)
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("CASH" to "Tunai", "QRIS" to "QRIS", "TRANSFER" to "Transfer", "BON" to "Bon").forEach { (code, label) ->
-                KaskuChip(label, method == code) { onMethod(code) }
-            }
+            methods.forEach { pm -> KaskuChip(pm.name, method == pm.code) { onMethod(pm.code) } }
         }
         Spacer(Modifier.height(14.dp))
         Row(
@@ -260,11 +262,11 @@ private fun PaymentPanel(
             }
             Text("Pilih", style = MaterialTheme.typography.labelLarge, color = p.leaf)
         }
-        if (method == "CASH" || method == "BON") {
+        if (isCash || isBon) {
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (method == "BON") "UANG MUKA" else "UANG DITERIMA",
+                    if (isBon) "UANG MUKA" else "UANG DITERIMA",
                     style = MaterialTheme.typography.labelSmall, color = p.muted,
                 )
                 Spacer(Modifier.weight(1f))
@@ -307,7 +309,7 @@ private fun PaymentPanel(
                 onClear = { onPaid("") },
             )
             Spacer(Modifier.height(10.dp))
-            if (method == "CASH") {
+            if (isCash) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Kembalian", style = MaterialTheme.typography.bodySmall, color = p.muted)
                     Spacer(Modifier.weight(1f))
@@ -450,19 +452,26 @@ private fun ReceiptPaper(vm: AppViewModel, data: TxnWithLines) {
         Box {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 22.dp)) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (vm.settings.showLogo) {
+                        Text(
+                            "K A S K U", fontFamily = FontFamily.Monospace, fontSize = 9.sp,
+                            letterSpacing = 2.5.sp, color = soft,
+                        )
+                        Spacer(Modifier.height(5.dp))
+                    }
                     Text(
                         vm.settings.storeName.uppercase(), fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
                         fontSize = 17.sp, color = ink, letterSpacing = 0.6.sp,
                     )
-                    if (vm.settings.address.isNotBlank()) Text(vm.settings.address, fontSize = 10.sp, color = soft, textAlign = TextAlign.Center)
-                    if (vm.settings.phone.isNotBlank()) Text(vm.settings.phone, fontSize = 10.sp, color = soft)
+                    if (vm.settings.showAddress && vm.settings.address.isNotBlank()) Text(vm.settings.address, fontSize = 10.sp, color = soft, textAlign = TextAlign.Center)
+                    if (vm.settings.showAddress && vm.settings.phone.isNotBlank()) Text(vm.settings.phone, fontSize = 10.sp, color = soft)
                 }
                 Spacer(Modifier.height(12.dp))
                 DottedRule(color = line)
                 Spacer(Modifier.height(10.dp))
                 ReceiptMeta("No", txn.code, ink, soft)
                 ReceiptMeta("Tanggal", txn.createdAt.asDateTime(), ink, soft)
-                ReceiptMeta("Kasir", txn.cashier, ink, soft)
+                if (vm.settings.showCashier) ReceiptMeta("Kasir", txn.cashier, ink, soft)
                 if (!txn.customerName.isNullOrBlank()) ReceiptMeta("Pelanggan", txn.customerName, ink, soft)
                 ReceiptMeta("Tipe", orderTypeLabel(txn.orderType), ink, soft)
                 Spacer(Modifier.height(8.dp))
@@ -470,18 +479,33 @@ private fun ReceiptPaper(vm: AppViewModel, data: TxnWithLines) {
                 Spacer(Modifier.height(8.dp))
                 data.lines.forEach { l ->
                     Text(l.name, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = ink)
-                    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                    if (!l.modifiersJson.isNullOrBlank()) {
+                        runCatching {
+                            val arr = JSONArray(l.modifiersJson)
+                            for (i in 0 until arr.length()) {
+                                val o = arr.getJSONObject(i)
+                                Text(
+                                    "+ ${o.optString("option")}" + if (o.optLong("price") > 0) " (${o.optLong("price").asRupiah()})" else "",
+                                    fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = soft,
+                                )
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth()) {
                         Text(
                             "${l.qty.asQty()} x ${l.price.asRupiah()}", fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp, color = soft, modifier = Modifier.weight(1f),
                         )
-                        Text(l.subtotal.asRupiah(), fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = ink)
+                        Text((l.subtotal - l.discount).asRupiah(), fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = ink)
                     }
+                    if (l.discount > 0) Text("  diskon -${l.discount.asRupiah()}", fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = soft)
+                    if (!l.note.isNullOrBlank()) Text("  catatan: ${l.note}", fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = soft)
+                    Spacer(Modifier.height(4.dp))
                 }
                 DottedRule(color = line)
                 Spacer(Modifier.height(8.dp))
                 ReceiptLine("Subtotal", txn.subtotal.asRupiah(), ink, soft)
-                if (txn.discount > 0) ReceiptLine("Diskon", "-" + txn.discount.asRupiah(), ink, soft)
+                if (txn.discount > 0 && vm.settings.showDiscount) ReceiptLine("Diskon", "-" + txn.discount.asRupiah(), ink, soft)
                 if (txn.tax > 0) ReceiptLine("Pajak", txn.tax.asRupiah(), ink, soft)
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth()) {
@@ -492,26 +516,32 @@ private fun ReceiptPaper(vm: AppViewModel, data: TxnWithLines) {
                         fontSize = 13.sp, color = ink,
                     )
                 }
-                Spacer(Modifier.height(4.dp))
-                ReceiptLine(methodLabel(txn.method), txn.paid.asRupiah(), ink, soft)
-                if (txn.change > 0) ReceiptLine("Kembali", txn.change.asRupiah(), ink, soft)
+                if (vm.settings.showPayment) {
+                    Spacer(Modifier.height(4.dp))
+                    ReceiptLine(methodLabel(txn.method), txn.paid.asRupiah(), ink, soft)
+                    if (txn.change > 0) ReceiptLine("Kembali", txn.change.asRupiah(), ink, soft)
+                }
                 if (!txn.note.isNullOrBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text("Catatan: ${txn.note}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = soft)
                 }
-                Spacer(Modifier.height(12.dp))
-                DottedRule(color = line)
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    vm.settings.receiptFooter,
-                    fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = soft,
-                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "K A S K U", fontFamily = FontFamily.Monospace, fontSize = 9.sp,
-                    letterSpacing = 3.sp, color = soft, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
-                )
+                if (vm.settings.showFooter) {
+                    Spacer(Modifier.height(12.dp))
+                    DottedRule(color = line)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        vm.settings.receiptFooter,
+                        fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = soft,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (vm.settings.showLogo) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "K A S K U", fontFamily = FontFamily.Monospace, fontSize = 9.sp,
+                        letterSpacing = 3.sp, color = soft, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                    )
+                }
             }
             if (txn.status == "PAID") {
                 Surface(
