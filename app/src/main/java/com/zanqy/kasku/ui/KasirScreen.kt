@@ -72,6 +72,7 @@ import com.zanqy.kasku.AppViewModel
 import com.zanqy.kasku.Page
 import com.zanqy.kasku.data.ModifierGroup
 import com.zanqy.kasku.data.Product
+import com.zanqy.kasku.data.ProductVariant
 import com.zanqy.kasku.data.SelectedModifier
 import com.zanqy.kasku.data.Totals
 import com.zanqy.kasku.util.asDate
@@ -387,7 +388,7 @@ fun CartPanel(
             } else {
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     items(vm.cart, key = { it.lineId }) { line ->
-                        val unit = vm.unitPrice(line.product) + line.modifiers.sumOf { it.price }
+                        val unit = (line.variantPrice ?: vm.unitPrice(line.product)) + line.modifiers.sumOf { it.price }
                         val gross = unit * line.qty
                         val net = (gross - line.discount).coerceAtLeast(0.0).toLong()
                         Column(
@@ -399,6 +400,9 @@ fun CartPanel(
                                         line.product.name, style = MaterialTheme.typography.titleSmall,
                                         color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
+                                    if (!line.variantName.isNullOrBlank()) {
+                                        Text("Varian: ${line.variantName}", style = MaterialTheme.typography.labelSmall, color = p.leaf)
+                                    }
                                     if (line.modifiers.isNotEmpty()) {
                                         Text(
                                             line.modifiers.joinToString(" · ") { it.optionName },
@@ -573,7 +577,7 @@ private fun DiscountDialog(vm: AppViewModel, onDismiss: () -> Unit) {
 @Composable
 private fun LineDialog(vm: AppViewModel, line: com.zanqy.kasku.data.CartLine, onClose: () -> Unit) {
     val p = Kasku.palette
-    val unit = vm.unitPrice(line.product) + line.modifiers.sumOf { it.price }
+    val unit = (line.variantPrice ?: vm.unitPrice(line.product)) + line.modifiers.sumOf { it.price }
     val gross = unit * line.qty
     var qty by remember(line.lineId) { mutableStateOf(line.qty) }
     var disc by remember(line.lineId) { mutableStateOf(if (line.discount > 0) line.discount.toString() else "") }
@@ -586,6 +590,9 @@ private fun LineDialog(vm: AppViewModel, line: com.zanqy.kasku.data.CartLine, on
                     StatusPill(unit.asRupiah(), StatusTone.Neutral)
                 }
                 Text(line.product.name, style = MaterialTheme.typography.titleSmall, color = p.muted)
+                if (!line.variantName.isNullOrBlank()) {
+                    Text("Varian: ${line.variantName}", style = MaterialTheme.typography.labelSmall, color = p.leaf)
+                }
                 if (line.modifiers.isNotEmpty()) {
                     Text(line.modifiers.joinToString(" · ") { it.optionName }, style = MaterialTheme.typography.labelSmall, color = p.leaf)
                 }
@@ -619,6 +626,11 @@ private fun ProductSheet(vm: AppViewModel, product: Product, onClose: () -> Unit
     val groups = remember(product.id, vm.modifierGroups) {
         if (product.hasModifiers) vm.modifiersFor(product.id) else emptyList()
     }
+    val variants = remember(product.id, vm.modifierGroups) {
+        if (product.hasVariants) vm.repo.variants(product.id).filter { it.active } else emptyList()
+    }
+    var variantId by remember(product.id) { mutableStateOf<Long?>(null) }
+    val chosenVariant = variants.firstOrNull { it.id == variantId }
     var qty by remember(product.id) { mutableStateOf(1.0) }
     var note by remember(product.id) { mutableStateOf("") }
     var picked by remember(product.id) { mutableStateOf<Map<Long, Set<Long>>>(emptyMap()) }
@@ -641,8 +653,8 @@ private fun ProductSheet(vm: AppViewModel, product: Product, onClose: () -> Unit
     val valid = groups.all { g ->
         val count = (picked[g.id] ?: emptySet()).size
         if (g.required) count >= maxOf(1, g.minSelect) else count >= g.minSelect
-    }
-    val base = vm.unitPrice(product)
+    } && (variants.isEmpty() || chosenVariant != null)
+    val base = chosenVariant?.price ?: vm.unitPrice(product)
     val unit = base + selected.sumOf { it.price }
     val subtotal = unit * qty
 
@@ -660,9 +672,10 @@ private fun ProductSheet(vm: AppViewModel, product: Product, onClose: () -> Unit
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(product.name, style = MaterialTheme.typography.headlineSmall, color = p.ink)
+                                val stockQty = chosenVariant?.stock ?: product.stock
                                 Text(
                                     orderTypeLabel(vm.orderType) + " · " + base.asRupiah() +
-                                        if (!product.trackStock) " · tanpa stok" else " · stok ${product.stock.asQty()} ${product.unit}",
+                                        if (!product.trackStock) " · tanpa stok" else " · stok ${stockQty.asQty()} ${product.unit}",
                                     style = MaterialTheme.typography.bodySmall, color = p.muted,
                                 )
                             }
@@ -683,6 +696,39 @@ private fun ProductSheet(vm: AppViewModel, product: Product, onClose: () -> Unit
                         Modifier.weight(1f).verticalScroll(rememberScrollState())
                             .padding(horizontal = 18.dp)
                     ) {
+                        if (variants.isNotEmpty()) {
+                            Spacer(Modifier.height(14.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("VARIAN", style = MaterialTheme.typography.labelSmall, color = p.ink, modifier = Modifier.weight(1f))
+                                StatusPill("Wajib", StatusTone.Warn)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Surface(shape = RoundedCornerShape(14.dp), color = p.surface, border = BorderStroke(1.dp, p.line)) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    variants.forEachIndexed { i, v ->
+                                        if (i > 0) DottedRule(Modifier.padding(horizontal = 12.dp))
+                                        val on = v.id == variantId
+                                        Row(
+                                            Modifier.fillMaxWidth().clickable { variantId = v.id }.padding(horizontal = 12.dp, vertical = 11.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(
+                                                Modifier.size(18.dp).clip(CircleShape).background(if (on) p.leaf else p.surfaceAlt),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (on) Text("✓", color = p.onLeaf, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                            Spacer(Modifier.width(10.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(v.name, style = MaterialTheme.typography.bodyMedium, color = p.ink)
+                                                Text("Stok ${v.stock.asQty()} ${product.unit}", style = MaterialTheme.typography.labelSmall, color = p.muted)
+                                            }
+                                            Text(v.price.asRupiah(), style = MaterialTheme.typography.labelMedium, color = p.leaf)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         groups.forEach { g ->
                             Spacer(Modifier.height(14.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -734,7 +780,7 @@ private fun ProductSheet(vm: AppViewModel, product: Product, onClose: () -> Unit
                                 Spacer(Modifier.width(8.dp))
                                 KaskuButton(
                                     "Tambah", {
-                                        vm.addLine(product, qty, selected, 0L, note); onClose()
+                                        vm.addLine(product, qty, selected, 0L, note, chosenVariant); onClose()
                                     }, Modifier.weight(1.1f), enabled = valid && qty > 0,
                                     icon = Icons.Outlined.Add,
                                 )

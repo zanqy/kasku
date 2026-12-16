@@ -152,12 +152,34 @@ class KaskuDb(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION)
         upgradeToV2(db)
         upgradeToV3(db)
         upgradeToV4(db)
+        upgradeToV5(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) upgradeToV2(db)
         if (oldVersion < 3) upgradeToV3(db)
         if (oldVersion < 4) upgradeToV4(db)
+        if (oldVersion < 5) upgradeToV5(db)
+    }
+
+    private fun upgradeToV5(db: SQLiteDatabase) {
+        addColumn(db, "products", "has_variants", "INTEGER NOT NULL DEFAULT 0")
+        addColumn(db, "transaction_items", "variant_id", "INTEGER")
+        addColumn(db, "transaction_items", "variant_name", "TEXT")
+        addColumn(db, "open_order_items", "variant_id", "INTEGER")
+        addColumn(db, "open_order_items", "variant_name", "TEXT")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS product_variants(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            price INTEGER NOT NULL DEFAULT 0,
+            cost INTEGER NOT NULL DEFAULT 0,
+            stock REAL NOT NULL DEFAULT 0,
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER NOT NULL,
+            FOREIGN KEY(product_id) REFERENCES products(id) ON DELETE CASCADE
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_variants_product ON product_variants(product_id)")
     }
 
     private fun upgradeToV4(db: SQLiteDatabase) {
@@ -372,6 +394,6 @@ class KaskuDb(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION)
 
     companion object {
         const val NAME = "kasku.db"
-        const val VERSION = 4
+        const val VERSION = 5
     }
 }

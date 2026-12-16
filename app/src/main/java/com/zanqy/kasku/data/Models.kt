@@ -32,6 +32,7 @@ data class Product(
     val trackStock: Boolean = true,
     val allowDecimal: Boolean = false,
     val hasModifiers: Boolean = false,
+    val hasVariants: Boolean = false,
 )
 
 data class Customer(
@@ -50,6 +51,10 @@ data class CartLine(
     val modifiers: List<SelectedModifier> = emptyList(),
     val discount: Long = 0L,
     val note: String = "",
+    val variantId: Long? = null,
+    val variantName: String? = null,
+    val variantPrice: Long? = null,
+    val variantCost: Long? = null,
 )
 
 data class Totals(
@@ -106,6 +111,8 @@ data class TxnLine(
     val note: String? = null,
     val discount: Long = 0L,
     val modifiersJson: String? = null,
+    val variantId: Long? = null,
+    val variantName: String? = null,
 )
 
 data class TxnWithLines(

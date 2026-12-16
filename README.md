@@ -85,7 +85,7 @@ app/src/main/java/com/zanqy/kasku/
 
 - [x] Modifier/add-on produk
 - [x] Batch, expired, supplier di Tambah Stok
-- [ ] Varian produk
+- [x] Varian produk (harga, modal, stok per varian; wajib pilih di kasir; ikut open bill, pre-order, refund)
 - [ ] Paket/bundle
 - [x] Open bill / pesanan terbuka
 - [x] Reservasi meja

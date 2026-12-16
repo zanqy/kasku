@@ -88,7 +88,7 @@ class KaskuRepo(context: Context) {
 
     // -------------------------------------------------------------- products
     private val productCols =
-        "p.id, p.name, p.category_id, c.name, p.price, p.cost, p.stock, p.min_stock, p.unit, p.barcode, p.active, p.price_takeaway, p.price_delivery, p.track_stock, p.allow_decimal, p.has_modifiers"
+        "p.id, p.name, p.category_id, c.name, p.price, p.cost, p.stock, p.min_stock, p.unit, p.barcode, p.active, p.price_takeaway, p.price_delivery, p.track_stock, p.allow_decimal, p.has_modifiers, p.has_variants"
 
     private fun cursorToProduct(c: Cursor) = Product(
         id = c.getLong(0), name = c.getString(1),
@@ -103,6 +103,7 @@ class KaskuRepo(context: Context) {
         trackStock = c.getInt(13) == 1,
         allowDecimal = c.getInt(14) == 1,
         hasModifiers = c.getInt(15) == 1,
+        hasVariants = c.getInt(16) == 1,
     )
 
     fun products(query: String = "", categoryId: Long? = null, includeInactive: Boolean = false): List<Product> {
@@ -142,6 +143,7 @@ class KaskuRepo(context: Context) {
             put("track_stock", if (p.trackStock) 1 else 0)
             put("allow_decimal", if (p.allowDecimal) 1 else 0)
             put("has_modifiers", if (p.hasModifiers) 1 else 0)
+            put("has_variants", if (p.hasVariants) 1 else 0)
             put("updated_at", now)
         }
         return if (p.id == 0L) {
@@ -345,6 +347,32 @@ class KaskuRepo(context: Context) {
         } finally { db.writableDatabase.endTransaction() }
     }
 
+    fun variants(productId: Long): List<ProductVariant> = db.readableDatabase.rawQuery(
+        "SELECT id, product_id, name, price, cost, stock, active, created_at FROM product_variants WHERE product_id=? ORDER BY id ASC",
+        arrayOf(productId.toString())
+    ).use { c -> buildList { while (c.moveToNext()) add(ProductVariant(c.getLong(0), c.getLong(1), c.getString(2), c.getLong(3), c.getLong(4), c.getDouble(5), c.getInt(6) == 1, c.getLong(7))) } }
+
+    fun variant(id: Long): ProductVariant? = db.readableDatabase.rawQuery(
+        "SELECT id, product_id, name, price, cost, stock, active, created_at FROM product_variants WHERE id=?",
+        arrayOf(id.toString())
+    ).use { c -> if (c.moveToFirst()) ProductVariant(c.getLong(0), c.getLong(1), c.getString(2), c.getLong(3), c.getLong(4), c.getDouble(5), c.getInt(6) == 1, c.getLong(7)) else null }
+
+    fun saveVariant(v: ProductVariant): Long {
+        val cv = ContentValues().apply {
+            put("product_id", v.productId); put("name", v.name.trim()); put("price", v.price)
+            put("cost", v.cost); put("stock", v.stock); put("active", if (v.active) 1 else 0)
+        }
+        return if (v.id == 0L) {
+            cv.put("created_at", System.currentTimeMillis())
+            db.writableDatabase.insert("product_variants", null, cv)
+        } else {
+            db.writableDatabase.update("product_variants", cv, "id=?", arrayOf(v.id.toString()))
+            v.id
+        }
+    }
+
+    fun deleteVariant(id: Long) { db.writableDatabase.execSQL("DELETE FROM product_variants WHERE id=?", arrayOf(id)) }
+
     fun unitPrice(p: Product, orderType: String): Long = when (orderType) {
         "TAKEAWAY" -> p.priceTakeaway ?: p.price
         "DELIVERY" -> p.priceDelivery ?: p.price
@@ -352,7 +380,7 @@ class KaskuRepo(context: Context) {
     }
 
     fun cartLineGross(line: CartLine, orderType: String): Long {
-        val unit = unitPrice(line.product, orderType) + line.modifiers.sumOf { it.price }
+        val unit = (line.variantPrice ?: unitPrice(line.product, orderType)) + line.modifiers.sumOf { it.price }
         return (unit * line.qty).roundToLong()
     }
 
@@ -418,20 +446,25 @@ class KaskuRepo(context: Context) {
             }
             val txnId = dbw.insert("transactions", null, cv)
             cart.forEach { line ->
-                val unit = unitPrice(line.product, orderType) + line.modifiers.sumOf { it.price }
+                val unit = (line.variantPrice ?: unitPrice(line.product, orderType)) + line.modifiers.sumOf { it.price }
+                val lineCost = line.variantCost ?: line.product.cost
                 val gross = (unit * line.qty).roundToLong()
                 val lineDisc = line.discount.coerceIn(0, gross)
                 dbw.execSQL(
-                    "INSERT INTO transaction_items(transaction_id, product_id, name, price, cost, qty, subtotal, note, discount, modifiers_json) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                    arrayOf(txnId, line.product.id, line.product.name, unit, line.product.cost, line.qty, gross,
-                        line.note.takeIf { it.isNotBlank() }, lineDisc, modifiersJson(line.modifiers))
+                    "INSERT INTO transaction_items(transaction_id, product_id, name, price, cost, qty, subtotal, note, discount, modifiers_json, variant_id, variant_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    arrayOf(txnId, line.product.id, line.product.name, unit, lineCost, line.qty, gross,
+                        line.note.takeIf { it.isNotBlank() }, lineDisc, modifiersJson(line.modifiers), line.variantId, line.variantName)
                 )
                 if (line.product.trackStock) {
                     dbw.execSQL(
                         "UPDATE products SET stock=stock-?, updated_at=? WHERE id=?",
                         arrayOf(line.qty, now, line.product.id)
                     )
-                    consumeBatches(dbw, line.product.id, line.qty, txnId, code, now)
+                    if (line.variantId != null) {
+                        dbw.execSQL("UPDATE product_variants SET stock=stock-? WHERE id=?", arrayOf(line.qty, line.variantId))
+                    } else {
+                        consumeBatches(dbw, line.product.id, line.qty, txnId, code, now)
+                    }
                 }
             }
             if (method == "BON" && customerId != null && total - paid > 0) {
@@ -478,7 +511,7 @@ class KaskuRepo(context: Context) {
             arrayOf(id.toString())
         ).use { c -> if (c.moveToFirst()) cursorToTxn(c) else null } ?: return null
         val lines = db.readableDatabase.rawQuery(
-            "SELECT id, transaction_id, product_id, name, price, cost, qty, subtotal, note, discount, modifiers_json FROM transaction_items WHERE transaction_id=? ORDER BY id",
+            "SELECT id, transaction_id, product_id, name, price, cost, qty, subtotal, note, discount, modifiers_json, variant_id, variant_name FROM transaction_items WHERE transaction_id=? ORDER BY id",
             arrayOf(id.toString())
         ).use { c ->
             buildList {
@@ -486,7 +519,9 @@ class KaskuRepo(context: Context) {
                     TxnLine(c.getLong(0), c.getLong(1), if (c.isNull(2)) null else c.getLong(2), c.getString(3),
                         c.getLong(4), c.getLong(5), c.getDouble(6), c.getLong(7),
                         if (c.isNull(8)) null else c.getString(8), c.getLong(9),
-                        if (c.isNull(10)) null else c.getString(10))
+                        if (c.isNull(10)) null else c.getString(10),
+                        if (c.isNull(11)) null else c.getLong(11),
+                        if (c.isNull(12)) null else c.getString(12))
                 )
             }
         }
@@ -521,11 +556,19 @@ class KaskuRepo(context: Context) {
             val refundId = dbw.insert("transactions", null, cv)
             original.lines.forEach { line ->
                 dbw.execSQL(
-                    "INSERT INTO transaction_items(transaction_id, product_id, name, price, cost, qty, subtotal) VALUES(?,?,?,?,?,?,?)",
-                    arrayOf(refundId, line.productId, line.name, line.price, line.cost, -line.qty, -line.subtotal)
+                    "INSERT INTO transaction_items(transaction_id, product_id, name, price, cost, qty, subtotal, variant_id, variant_name) VALUES(?,?,?,?,?,?,?,?,?)",
+                    arrayOf(refundId, line.productId, line.name, line.price, line.cost, -line.qty, -line.subtotal, line.variantId, line.variantName)
                 )
                 if (line.productId != null && (product(line.productId)?.trackStock ?: true)) {
                     dbw.execSQL("UPDATE products SET stock=stock+?, updated_at=? WHERE id=?", arrayOf(line.qty, now, line.productId))
+                    if (line.variantId != null) {
+                        dbw.execSQL("UPDATE product_variants SET stock=stock+? WHERE id=?", arrayOf(line.qty, line.variantId))
+                        dbw.execSQL(
+                            "INSERT INTO stock_moves(product_id, delta, type, ref_id, note, created_at) VALUES(?,?,?,?,?,?)",
+                            arrayOf(line.productId, line.qty, "REFUND", refundId, original.txn.code, now)
+                        )
+                        return@forEach
+                    }
                     val restores = dbw.rawQuery(
                         "SELECT batch_id, SUM(-delta) FROM stock_moves WHERE ref_id=? AND product_id=? AND type='SALE' AND batch_id IS NOT NULL AND delta<0 GROUP BY batch_id",
                         arrayOf(txnId.toString(), line.productId.toString())
@@ -795,7 +838,7 @@ class KaskuRepo(context: Context) {
 
     private fun openOrderLines(orderId: Long): List<CartLine> =
         db.readableDatabase.rawQuery(
-            "SELECT product_id, name, price, cost, qty, discount, note, modifiers_json, id FROM open_order_items WHERE order_id=? ORDER BY id",
+            "SELECT product_id, name, price, cost, qty, discount, note, modifiers_json, id, variant_id, variant_name FROM open_order_items WHERE order_id=? ORDER BY id",
             arrayOf(orderId.toString())
         ).use { c ->
             buildList {
@@ -806,9 +849,13 @@ class KaskuRepo(context: Context) {
                         price = c.getLong(2), cost = c.getLong(3), stock = 0.0, minStock = 0.0,
                         unit = "pcs", barcode = null, active = true, trackStock = false,
                     )
+                    val vid = if (c.isNull(9)) null else c.getLong(9)
+                    val v = if (vid != null) variant(vid) else null
                     add(CartLine(prod, c.getDouble(4), lineId = c.getLong(8),
                         modifiers = parseMods(if (c.isNull(7)) null else c.getString(7)),
-                        discount = c.getLong(5), note = if (c.isNull(6)) "" else c.getString(6)))
+                        discount = c.getLong(5), note = if (c.isNull(6)) "" else c.getString(6),
+                        variantId = vid, variantName = v?.name ?: if (c.isNull(10)) null else c.getString(10),
+                        variantPrice = v?.price, variantCost = v?.cost))
                 }
             }
         }
@@ -866,11 +913,11 @@ class KaskuRepo(context: Context) {
                 })
             }
             lines.forEach { line ->
-                val unit = unitPrice(line.product, orderType) + line.modifiers.sumOf { it.price }
+                val unit = (line.variantPrice ?: unitPrice(line.product, orderType)) + line.modifiers.sumOf { it.price }
                 dbw.execSQL(
-                    "INSERT INTO open_order_items(order_id, product_id, name, price, cost, qty, discount, note, modifiers_json) VALUES(?,?,?,?,?,?,?,?,?)",
-                    arrayOf(id, line.product.id, line.product.name, unit, line.product.cost, line.qty,
-                        line.discount.coerceAtLeast(0), line.note.takeIf { it.isNotBlank() }, modifiersJson(line.modifiers))
+                    "INSERT INTO open_order_items(order_id, product_id, name, price, cost, qty, discount, note, modifiers_json, variant_id, variant_name) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    arrayOf(id, line.product.id, line.product.name, unit, line.variantCost ?: line.product.cost, line.qty,
+                        line.discount.coerceAtLeast(0), line.note.takeIf { it.isNotBlank() }, modifiersJson(line.modifiers), line.variantId, line.variantName)
                 )
             }
             dbw.setTransactionSuccessful()
@@ -1081,6 +1128,7 @@ class KaskuRepo(context: Context) {
             arr.put(JSONObject().apply {
                 put("product_id", line.product.id); put("qty", line.qty)
                 put("discount", line.discount); put("note", line.note)
+                put("variant_id", line.variantId); put("variant_name", line.variantName)
                 put("modifiers", mods)
             })
         }
@@ -1108,7 +1156,11 @@ class KaskuRepo(context: Context) {
                     val mo = ma.getJSONObject(j)
                     mods.add(SelectedModifier(mo.optLong("group_id"), mo.optString("group"), mo.optLong("option_id"), mo.optString("option"), mo.optLong("price")))
                 }
-                out.add(CartLine(prod, o.optDouble("qty", 1.0).coerceAtLeast(0.01), System.currentTimeMillis() + i, mods, o.optLong("discount"), o.optString("note")))
+                val vid = if (o.isNull("variant_id")) null else o.optLong("variant_id")
+                val v = if (vid != null) variant(vid) else null
+                out.add(CartLine(prod, o.optDouble("qty", 1.0).coerceAtLeast(0.01), System.currentTimeMillis() + i, mods, o.optLong("discount"), o.optString("note"),
+                    variantId = vid, variantName = v?.name ?: if (o.isNull("variant_name")) null else o.optString("variant_name"),
+                    variantPrice = v?.price, variantCost = v?.cost))
             }
         }
         return out

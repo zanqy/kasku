@@ -124,6 +124,7 @@ private fun PageContent(vm: AppViewModel, page: Page, wide: Boolean, roomy: Bool
         is Page.ProductEditor -> ProductEditorScreen(vm)
         Page.Checkout -> CheckoutScreen(vm, roomy)
         is Page.Receipt -> ReceiptScreen(vm)
+        is Page.Variants -> VariantsScreen(vm, page.productId)
         Page.Transactions -> TransactionsScreen(vm)
         is Page.TxnDetail -> TxnDetailScreen(vm)
         Page.Reports -> ReportsScreen(vm)
@@ -331,7 +332,7 @@ private fun MoreScreen(vm: AppViewModel) {
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            "Kasku 1.2.0 · data lokal",
+            "Kasku 1.3.0 · data lokal",
             style = MaterialTheme.typography.labelSmall, color = p.muted,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
         )

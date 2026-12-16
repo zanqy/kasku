@@ -182,6 +182,7 @@ fun ProductEditorScreen(vm: AppViewModel) {
     var trackStock by remember(id) { mutableStateOf(existing?.trackStock ?: true) }
     var allowDecimal by remember(id) { mutableStateOf(existing?.allowDecimal ?: false) }
     var hasModifiers by remember(id) { mutableStateOf(existing?.hasModifiers ?: false) }
+    var hasVariants by remember(id) { mutableStateOf(existing?.hasVariants ?: false) }
     var groupIds by remember(id, vm.modifierGroups) {
         mutableStateOf(
             if (existing == null) vm.modifierGroups.map { it.id }
@@ -212,6 +213,7 @@ fun ProductEditorScreen(vm: AppViewModel) {
                         trackStock = trackStock,
                         allowDecimal = allowDecimal,
                         hasModifiers = hasModifiers,
+                        hasVariants = hasVariants,
                     ),
                     modifierGroupIds = if (hasModifiers) groupIds else emptyList(),
                 )
@@ -249,6 +251,20 @@ fun ProductEditorScreen(vm: AppViewModel) {
                         KaskuChip("Tanpa stok", !trackStock) { trackStock = !trackStock }
                         KaskuChip("Qty desimal", allowDecimal) { allowDecimal = !allowDecimal }
                         KaskuChip("Add-on / Modifier", hasModifiers) { hasModifiers = !hasModifiers }
+                        KaskuChip("Pakai varian", hasVariants) { hasVariants = !hasVariants }
+                    }
+                    if (hasVariants) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("VARIAN PRODUK", style = MaterialTheme.typography.labelSmall, color = p.muted)
+                        Spacer(Modifier.height(4.dp))
+                        if (existing == null) {
+                            Text("Simpan produk dulu, lalu buka lagi untuk menambah varian.", style = MaterialTheme.typography.bodySmall, color = p.muted)
+                        } else {
+                            val count = remember(existing.id, vm.modifierGroups) { vm.repo.variants(existing.id).size }
+                            Text("$count varian terdaftar. Varian punya harga dan stok sendiri.", style = MaterialTheme.typography.bodySmall, color = p.muted)
+                            Spacer(Modifier.height(6.dp))
+                            KaskuButton("Kelola varian", { vm.navigate(Page.Variants(existing.id)) }, tone = ButtonTone.Ghost)
+                        }
                     }
                     if (hasModifiers) {
                         Spacer(Modifier.height(10.dp))

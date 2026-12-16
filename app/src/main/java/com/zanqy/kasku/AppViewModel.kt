@@ -17,6 +17,7 @@ import com.zanqy.kasku.data.OpenOrder
 import com.zanqy.kasku.data.PaymentMethod
 import com.zanqy.kasku.data.Preorder
 import com.zanqy.kasku.data.Product
+import com.zanqy.kasku.data.ProductVariant
 import com.zanqy.kasku.data.Reservation
 import com.zanqy.kasku.data.SelectedModifier
 import com.zanqy.kasku.data.ReportData
@@ -49,6 +50,7 @@ sealed interface Page {
     data object Reservations : Page
     data object PreorderForm : Page
     data object Preorders : Page
+    data class Variants(val productId: Long) : Page
     data object More : Page
     data object Checkout : Page
     data object ImportData : Page
@@ -193,9 +195,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         addLine(p, 1.0, emptyList(), 0L, "")
     }
 
-    fun addLine(p: Product, qty: Double, modifiers: List<SelectedModifier>, discount: Long = 0L, note: String = "") {
+    fun addLine(p: Product, qty: Double, modifiers: List<SelectedModifier>, discount: Long = 0L, note: String = "", variant: ProductVariant? = null) {
         lineCounter++
-        cart = cart + CartLine(p, qty, lineCounter, modifiers, discount.coerceAtLeast(0), note)
+        cart = cart + CartLine(
+            p, qty, lineCounter, modifiers, discount.coerceAtLeast(0), note,
+            variantId = variant?.id, variantName = variant?.name,
+            variantPrice = variant?.price, variantCost = variant?.cost,
+        )
     }
 
     fun setQty(productId: Long, qty: Double) {

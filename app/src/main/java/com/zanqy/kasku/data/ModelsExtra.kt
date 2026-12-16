@@ -124,3 +124,14 @@ data class Preorder(
     val status: String,
     val createdAt: Long,
 )
+
+data class ProductVariant(
+    val id: Long,
+    val productId: Long,
+    val name: String,
+    val price: Long,
+    val cost: Long,
+    val stock: Double,
+    val active: Boolean = true,
+    val createdAt: Long = 0L,
+)

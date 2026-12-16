@@ -479,6 +479,9 @@ private fun ReceiptPaper(vm: AppViewModel, data: TxnWithLines) {
                 Spacer(Modifier.height(8.dp))
                 data.lines.forEach { l ->
                     Text(l.name, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = ink)
+                    if (!l.variantName.isNullOrBlank()) {
+                        Text("  varian: ${l.variantName}", fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = soft)
+                    }
                     if (!l.modifiersJson.isNullOrBlank()) {
                         runCatching {
                             val arr = JSONArray(l.modifiersJson)
