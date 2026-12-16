@@ -1170,6 +1170,71 @@ class KaskuRepo(context: Context) {
         db.writableDatabase.execSQL("UPDATE preorders SET status=? WHERE id=?", arrayOf(status, id))
     }
 
+    // ------------------------------------------------------------- purchases
+    private fun nextPurchaseCode(): String {
+        val day = System.currentTimeMillis().asDayKey()
+        val oldDay = db.meta("pur_day") ?: ""
+        var counter = (db.meta("pur_counter") ?: "0").toIntOrNull() ?: 0
+        if (oldDay != day) counter = 0
+        counter++
+        db.setMeta("pur_day", day); db.setMeta("pur_counter", counter.toString())
+        return "PB-${day.replace("-", "").substring(2)}-${counter.toString().padStart(3, '0')}"
+    }
+
+    fun purchases(limit: Int = 100): List<Purchase> = db.readableDatabase.rawQuery(
+        "SELECT id, code, supplier, note, total, created_at FROM purchases ORDER BY created_at DESC LIMIT ?",
+        arrayOf(limit.toString())
+    ).use { c -> buildList { while (c.moveToNext()) add(Purchase(c.getLong(0), c.getString(1), if (c.isNull(2)) null else c.getString(2), if (c.isNull(3)) null else c.getString(3), c.getLong(4), c.getLong(5))) } }
+
+    fun purchaseItems(purchaseId: Long): List<PurchaseItem> = db.readableDatabase.rawQuery(
+        "SELECT id, purchase_id, product_id, name, qty, cost, batch_no, expiry_at FROM purchase_items WHERE purchase_id=? ORDER BY id",
+        arrayOf(purchaseId.toString())
+    ).use { c -> buildList { while (c.moveToNext()) add(PurchaseItem(c.getLong(0), c.getLong(1), if (c.isNull(2)) null else c.getLong(2), c.getString(3), c.getDouble(4), c.getLong(5), if (c.isNull(6)) null else c.getString(6), if (c.isNull(7)) null else c.getLong(7))) } }
+
+    fun createPurchase(supplier: String, note: String, items: List<PurchaseDraftItem>): Purchase? {
+        if (items.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        val code = nextPurchaseCode()
+        val dbw = db.writableDatabase
+        dbw.beginTransaction()
+        try {
+            val pid = dbw.insert("purchases", null, ContentValues().apply {
+                put("code", code); put("supplier", supplier.trim().takeIf { it.isNotBlank() })
+                put("note", note.trim().takeIf { it.isNotBlank() }); put("total", 0); put("created_at", now)
+            })
+            if (pid <= 0) return null
+            var total = 0L
+            items.forEach { d ->
+                val qty = d.qty
+                if (qty <= 0) return@forEach
+                val unit = d.cost.coerceAtLeast(0)
+                dbw.execSQL(
+                    "UPDATE products SET stock=stock+?, cost=CASE WHEN ?>0 THEN ? ELSE cost END, updated_at=? WHERE id=?",
+                    arrayOf(qty, unit, unit, now, d.product.id)
+                )
+                val batchId = dbw.insert("product_batches", null, ContentValues().apply {
+                    put("product_id", d.product.id); put("batch_no", d.batchNo.trim().takeIf { it.isNotBlank() })
+                    put("expiry_at", d.expiryAt); put("supplier", supplier.trim().takeIf { it.isNotBlank() })
+                    put("cost", if (unit > 0) unit else d.product.cost); put("qty", qty); put("created_at", now)
+                })
+                dbw.execSQL(
+                    "INSERT INTO stock_moves(product_id, delta, type, ref_id, note, created_at, batch_id) VALUES(?,?,?,?,?,?,?)",
+                    arrayOf(d.product.id, qty, "PURCHASE", pid, "Pembelian $code", now, batchId)
+                )
+                dbw.insert("purchase_items", null, ContentValues().apply {
+                    put("purchase_id", pid); put("product_id", d.product.id); put("name", d.product.name)
+                    put("qty", qty); put("cost", unit); put("batch_no", d.batchNo.trim().takeIf { it.isNotBlank() }); put("expiry_at", d.expiryAt)
+                })
+                total += (unit * qty).roundToLong()
+            }
+            dbw.execSQL("UPDATE purchases SET total=? WHERE id=?", arrayOf(total, pid))
+            dbw.setTransactionSuccessful()
+            return Purchase(pid, code, supplier.trim().takeIf { it.isNotBlank() }, note.trim().takeIf { it.isNotBlank() }, total, now)
+        } catch (_: Exception) {
+            return null
+        } finally { dbw.endTransaction() }
+    }
+
     // --------------------------------------------------------------- backup
     private val backupTables = listOf(
         "users", "categories", "products", "customers", "shifts", "transactions",

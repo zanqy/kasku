@@ -135,3 +135,31 @@ data class ProductVariant(
     val active: Boolean = true,
     val createdAt: Long = 0L,
 )
+
+data class Purchase(
+    val id: Long,
+    val code: String,
+    val supplier: String?,
+    val note: String?,
+    val total: Long,
+    val createdAt: Long,
+)
+
+data class PurchaseItem(
+    val id: Long,
+    val purchaseId: Long,
+    val productId: Long?,
+    val name: String,
+    val qty: Double,
+    val cost: Long,
+    val batchNo: String?,
+    val expiryAt: Long?,
+)
+
+data class PurchaseDraftItem(
+    val product: Product,
+    val qty: Double,
+    val cost: Long,
+    val batchNo: String,
+    val expiryAt: Long?,
+)

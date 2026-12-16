@@ -51,6 +51,8 @@ sealed interface Page {
     data object PreorderForm : Page
     data object Preorders : Page
     data class Variants(val productId: Long) : Page
+    data object Purchases : Page
+    data object PurchaseForm : Page
     data object More : Page
     data object Checkout : Page
     data object ImportData : Page

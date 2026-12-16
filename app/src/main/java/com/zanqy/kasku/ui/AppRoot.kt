@@ -125,6 +125,8 @@ private fun PageContent(vm: AppViewModel, page: Page, wide: Boolean, roomy: Bool
         Page.Checkout -> CheckoutScreen(vm, roomy)
         is Page.Receipt -> ReceiptScreen(vm)
         is Page.Variants -> VariantsScreen(vm, page.productId)
+        Page.Purchases -> PurchasesScreen(vm)
+        Page.PurchaseForm -> PurchaseFormScreen(vm)
         Page.Transactions -> TransactionsScreen(vm)
         is Page.TxnDetail -> TxnDetailScreen(vm)
         Page.Reports -> ReportsScreen(vm)
@@ -269,6 +271,7 @@ private val moreEntries = listOf(
     MoreEntry("Reservasi", "Tamu & meja", Icons.Outlined.Schedule, Page.Reservations, detail = true),
     MoreEntry("Laporan Pro", "Laba rugi, pajak, add-on", Icons.Outlined.BarChart, Page.ReportsPro, detail = true),
     MoreEntry("Pre-order", "Pesanan ambil", Icons.Outlined.Schedule, Page.Preorders, detail = true),
+    MoreEntry("Pembelian", "Stok masuk & batch", Icons.Outlined.ShoppingBag, Page.Purchases, detail = true),
     MoreEntry("Impor", "Produk & pelanggan", Icons.Outlined.Upload, Page.ImportData, detail = true),
 )
 
@@ -332,7 +335,7 @@ private fun MoreScreen(vm: AppViewModel) {
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            "Kasku 1.3.0 · data lokal",
+            "Kasku 1.4.0 · data lokal",
             style = MaterialTheme.typography.labelSmall, color = p.muted,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
         )
