@@ -12,7 +12,9 @@ Dibangun dari nol dengan Kotlin + Jetpack Compose. Bukan salinan kode atau aset 
 - **Pembayaran** - tunai, QRIS, transfer, bon; metode bisa ditambah/dinonaktifkan; numpad, uang pas, kembalian.
 - **Struk** - tampilan struk thermal 58mm/80mm, Pengaturan Struk (logo, alamat, kasir, diskon, pembayaran, footer, auto cut), stempel LUNAS, bagikan teks.
 - **Produk** - tambah/ubah/arsip, kategori, harga jual & modal, harga Take Away/Delivery, toggle Tanpa Stok, Qty Desimal, Add-on/Modifier + grup, barcode, stok & minimum, riwayat stok.
-- **Stok** - penyesuaian dengan alasan, riwayat pergerakan, filter menipis/habis.
+- **Stok** - tambah stok dengan batch, expired, supplier, harga beli; penjualan memakai batch FEFO; penyesuaian dengan alasan, riwayat pergerakan, filter menipis/habis.
+- **Pre-order** - pesanan ambil dengan nama, HP, tanggal/jam; daftar status, proses ke kasir, selesai otomatis saat dibayar.
+- **Laporan Pro** - laba rugi, arus kas, pajak, tipe pesanan, add-on, best & worst.
 - **Transaksi** - riwayat per periode, detail, refund penuh (stok kembali), bagikan struk.
 - **Laporan** - pendapatan, transaksi, item, laba kotor, tren harian, produk terlaris, kategori, metode bayar; bagikan ringkasan.
 - **Pelanggan** - data kontak, total belanja, bon/piutang, pembayaran bon bertahap.
@@ -82,17 +84,19 @@ app/src/main/java/com/zanqy/kasku/
 ## Roadmap menuju parity penuh
 
 - [x] Modifier/add-on produk
+- [x] Batch, expired, supplier di Tambah Stok
 - [ ] Varian produk
 - [ ] Paket/bundle
 - [x] Open bill / pesanan terbuka
 - [x] Reservasi meja
-- [ ] Pre-order
+- [x] Pre-order
 - [ ] Supplier, PO, penerimaan barang, konsinyasi
 - [ ] Printer Bluetooth ESC/POS (struk, KOT, label)
 - [ ] Cloud sync multi-HP
 - [ ] Lisensi & langganan
 - [x] Pengeluaran + potong kas shift
-- [ ] Laporan lengkap (P&L, COGS, pajak, RFM)
+- [x] Laporan pro (laba rugi, arus kas, pajak, tipe, add-on, best & worst)
+- [ ] Laporan lengkap lainnya (RFM, produk belum terjual detail, dll)
 - [ ] Impor backup `.kasgo`
 
 ## Privasi

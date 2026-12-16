@@ -127,15 +127,19 @@ private fun PageContent(vm: AppViewModel, page: Page, wide: Boolean, roomy: Bool
         Page.Transactions -> TransactionsScreen(vm)
         is Page.TxnDetail -> TxnDetailScreen(vm)
         Page.Reports -> ReportsScreen(vm)
+        Page.ReportsPro -> ReportsProScreen(vm)
         Page.Customers -> CustomersScreen(vm)
         is Page.CustomerEditor -> CustomerEditorScreen(vm)
         Page.Stock -> StockScreen(vm)
+        Page.StockAdd -> StockAddScreen(vm)
         Page.Shift -> ShiftScreen(vm)
         Page.Settings -> SettingsScreen(vm)
         Page.ReceiptSettings -> ReceiptSettingsScreen(vm)
         Page.Payments -> PaymentsScreen(vm)
         Page.Expenses -> ExpensesScreen(vm)
         Page.Reservations -> ReservationsScreen(vm)
+        Page.PreorderForm -> PreorderFormScreen(vm)
+        Page.Preorders -> PreordersScreen(vm)
         Page.More -> MoreScreen(vm)
         Page.ImportData -> ImportScreen(vm)
     }
@@ -262,6 +266,8 @@ private val moreEntries = listOf(
     MoreEntry("Pembayaran", "Metode aktif", Icons.Outlined.PointOfSale, Page.Payments, detail = true),
     MoreEntry("Pengeluaran", "Kas keluar & shift", Icons.Outlined.ShoppingBag, Page.Expenses, detail = true),
     MoreEntry("Reservasi", "Tamu & meja", Icons.Outlined.Schedule, Page.Reservations, detail = true),
+    MoreEntry("Laporan Pro", "Laba rugi, pajak, add-on", Icons.Outlined.BarChart, Page.ReportsPro, detail = true),
+    MoreEntry("Pre-order", "Pesanan ambil", Icons.Outlined.Schedule, Page.Preorders, detail = true),
     MoreEntry("Impor", "Produk & pelanggan", Icons.Outlined.Upload, Page.ImportData, detail = true),
 )
 
@@ -325,7 +331,7 @@ private fun MoreScreen(vm: AppViewModel) {
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            "Kasku 1.1.0 · data lokal",
+            "Kasku 1.2.0 · data lokal",
             style = MaterialTheme.typography.labelSmall, color = p.muted,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
         )

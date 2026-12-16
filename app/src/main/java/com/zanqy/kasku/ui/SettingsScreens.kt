@@ -212,7 +212,7 @@ fun SettingsScreen(vm: AppViewModel) {
             }
 
             Spacer(Modifier.height(22.dp))
-            SectionTitle(title = "Tentang", subtitle = "Kasku 1.1.0")
+            SectionTitle(title = "Tentang", subtitle = "Kasku 1.2.0")
             PaperCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

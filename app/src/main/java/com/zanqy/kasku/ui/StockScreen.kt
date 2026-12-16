@@ -58,7 +58,9 @@ fun StockScreen(vm: AppViewModel) {
     }
     val totalValue = vm.products.sumOf { (it.stock.coerceAtLeast(0.0) * it.cost).toLong() }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        TopBar("Stok", subtitle = "${vm.products.size} produk · nilai ${totalValue.asRupiah()}")
+        TopBar("Stok", subtitle = "${vm.products.size} produk · nilai ${totalValue.asRupiah()}") {
+            KaskuButton("Tambah", { vm.navigate(com.zanqy.kasku.Page.StockAdd) })
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
             KaskuChip("Semua", filter == "all") { filter = "all" }
             KaskuChip("Menipis", filter == "low") { filter = "low" }

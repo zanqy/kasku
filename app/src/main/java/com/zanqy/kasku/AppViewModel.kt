@@ -15,6 +15,7 @@ import com.zanqy.kasku.data.KaskuRepo
 import com.zanqy.kasku.data.ModifierGroup
 import com.zanqy.kasku.data.OpenOrder
 import com.zanqy.kasku.data.PaymentMethod
+import com.zanqy.kasku.data.Preorder
 import com.zanqy.kasku.data.Product
 import com.zanqy.kasku.data.Reservation
 import com.zanqy.kasku.data.SelectedModifier
@@ -35,8 +36,10 @@ sealed interface Page {
     data object Kasir : Page
     data object Products : Page
     data object Stock : Page
+    data object StockAdd : Page
     data object Transactions : Page
     data object Reports : Page
+    data object ReportsPro : Page
     data object Customers : Page
     data object Shift : Page
     data object Settings : Page
@@ -44,6 +47,8 @@ sealed interface Page {
     data object Payments : Page
     data object Expenses : Page
     data object Reservations : Page
+    data object PreorderForm : Page
+    data object Preorders : Page
     data object More : Page
     data object Checkout : Page
     data object ImportData : Page
@@ -77,6 +82,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var paymentMethods by mutableStateOf<List<PaymentMethod>>(emptyList()); private set
     var expenses by mutableStateOf<List<Expense>>(emptyList()); private set
     var reservations by mutableStateOf<List<Reservation>>(emptyList()); private set
+    var preorders by mutableStateOf<List<Preorder>>(emptyList()); private set
+    var activePreorderId by mutableStateOf<Long?>(null); private set
     var modifierGroups by mutableStateOf<List<ModifierGroup>>(emptyList()); private set
     var openOrderId by mutableStateOf<Long?>(null); private set
     private var lineCounter = System.currentTimeMillis()
@@ -109,6 +116,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         paymentMethods = repo.paymentMethods()
         expenses = repo.expenses()
         reservations = repo.reservations()
+        preorders = repo.preorders()
         modifierGroups = repo.allModifierGroups()
     }
 
@@ -214,6 +222,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         discountValue = 0L
         discountPercent = false
         openOrderId = null
+        activePreorderId = null
     }
 
     fun setDiscount(value: Long, percent: Boolean) {
@@ -265,6 +274,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             openOrderId = openOrderId,
         )
         if (result != null) {
+            activePreorderId?.let { pid -> repo.updatePreorderStatus(pid, "DONE") }
+            activePreorderId = null
             cart = emptyList()
             discountValue = 0L
             discountPercent = false
@@ -274,6 +285,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             refreshCustomers()
             refreshShifts()
             openOrders = repo.openOrders()
+            preorders = repo.preorders()
             openReceipt(result.txn.id)
         } else {
             emit("Transaksi gagal disimpan.")
@@ -306,6 +318,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshShifts()
         emit("Shift dibuka.")
         return true
+    }
+
+    fun submitPreorder(name: String, phone: String, pickupAt: Long?, note: String): Boolean {
+        if (cart.isEmpty()) { emit("Keranjang masih kosong."); return false }
+        if (name.isBlank()) { emit("Nama pelanggan wajib diisi."); return false }
+        if (pickupAt == null) { emit("Tanggal dan jam ambil wajib diisi."); return false }
+        val p = repo.createPreorder(cart, orderType, name, phone, pickupAt, note, totals().total)
+        if (p == null) { emit("Pre-order gagal disimpan."); return false }
+        clearCart()
+        preorders = repo.preorders()
+        emit("Pre-order ${p.code} disimpan.")
+        return true
+    }
+
+    fun loadPreorder(id: Long): Boolean {
+        val p = preorders.firstOrNull { it.id == id } ?: repo.preorders().firstOrNull { it.id == id } ?: return false
+        if (p.status == "DONE" || p.status == "CANCELLED") { emit("Pre-order ini sudah ditutup."); return false }
+        val lines = repo.preorderCart(p)
+        if (lines.isEmpty()) { emit("Item pre-order tidak ditemukan."); return false }
+        cart = lines
+        orderType = p.orderType
+        openOrderId = null
+        activePreorderId = p.id
+        discountValue = 0L; discountPercent = false
+        backStack = listOf(Page.Kasir)
+        emit("Pre-order ${p.code} dimuat ke kasir.")
+        return true
+    }
+
+    fun setPreorderStatus(id: Long, status: String) {
+        repo.updatePreorderStatus(id, status)
+        preorders = repo.preorders()
+        emit("Status pre-order diperbarui.")
     }
 
     fun closeShift(cash: Long, note: String): Boolean {
@@ -458,6 +503,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setReservationStatus(id: Long, status: String) {
         repo.setReservationStatus(id, status)
         reservations = repo.reservations()
+    }
+
+    fun addStock(productId: Long, qty: Double, cost: Long, batchNo: String, expiryAt: Long?, supplier: String, note: String): Boolean {
+        if (qty <= 0) { emit("Jumlah stok harus lebih dari 0."); return false }
+        val ok = repo.addStock(productId, qty, cost, batchNo, expiryAt, supplier, note)
+        if (ok) { refreshCatalog(); emit("Stok ditambahkan.") } else emit("Gagal menambah stok.")
+        return ok
     }
 
     fun modifiersFor(productId: Long): List<ModifierGroup> = repo.modifierGroupsForProduct(productId)

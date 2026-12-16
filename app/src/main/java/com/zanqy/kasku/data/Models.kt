@@ -121,6 +121,7 @@ data class StockMove(
     val refId: Long?,
     val note: String?,
     val createdAt: Long,
+    val batchId: Long? = null,
 )
 
 data class DayPoint(val day: String, val total: Long, val count: Int)

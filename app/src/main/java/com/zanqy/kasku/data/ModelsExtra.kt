@@ -77,3 +77,50 @@ data class Reservation(
     val createdAt: Long,
     val updatedAt: Long,
 )
+
+data class ProductBatch(
+    val id: Long,
+    val productId: Long,
+    val batchNo: String?,
+    val expiryAt: Long?,
+    val supplier: String?,
+    val cost: Long,
+    val qty: Double,
+    val createdAt: Long,
+)
+
+data class ProfitLossReport(
+    val grossSales: Long, val discount: Long, val tax: Long, val netSales: Long,
+    val cogs: Long, val grossProfit: Long, val expenses: Long, val netProfit: Long,
+    val txCount: Int,
+)
+
+data class CashFlowReport(
+    val cashSales: Long, val debtPayments: Long, val totalIn: Long,
+    val expensesCash: Long, val totalOut: Long, val net: Long,
+)
+
+data class TaxSummary(val taxable: Long, val tax: Long, val txCount: Int)
+
+data class OrderTypeRow(val code: String, val count: Int, val total: Long)
+
+data class ModifierRow(val group: String, val option: String, val qty: Double, val revenue: Long, val txCount: Int)
+
+data class BestWorstReport(
+    val bestDay: DayPoint?, val worstDay: DayPoint?,
+    val topProducts: List<NamedAmount>, val worstProducts: List<NamedAmount>, val unsoldCount: Int,
+)
+
+data class Preorder(
+    val id: Long,
+    val code: String,
+    val customerName: String,
+    val phone: String?,
+    val pickupAt: Long?,
+    val note: String?,
+    val orderType: String,
+    val itemsJson: String,
+    val total: Long,
+    val status: String,
+    val createdAt: Long,
+)

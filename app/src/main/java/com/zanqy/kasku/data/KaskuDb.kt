@@ -150,10 +150,48 @@ class KaskuDb(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION)
         db.execSQL("INSERT INTO meta(key, value) VALUES('txn_day','')")
         db.execSQL("INSERT INTO meta(key, value) VALUES('txn_counter','0')")
         upgradeToV2(db)
+        upgradeToV3(db)
+        upgradeToV4(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) upgradeToV2(db)
+        if (oldVersion < 3) upgradeToV3(db)
+        if (oldVersion < 4) upgradeToV4(db)
+    }
+
+    private fun upgradeToV4(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS preorders(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code TEXT NOT NULL,
+            customer_name TEXT NOT NULL,
+            phone TEXT,
+            pickup_at INTEGER,
+            note TEXT,
+            order_type TEXT NOT NULL DEFAULT 'TAKEAWAY',
+            items_json TEXT NOT NULL,
+            total INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'NEW',
+            created_at INTEGER NOT NULL
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_preorders_status ON preorders(status)")
+    }
+
+    private fun upgradeToV3(db: SQLiteDatabase) {
+        addColumn(db, "stock_moves", "batch_id", "INTEGER")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS product_batches(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL,
+            batch_no TEXT,
+            expiry_at INTEGER,
+            supplier TEXT,
+            cost INTEGER NOT NULL DEFAULT 0,
+            qty REAL NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            FOREIGN KEY(product_id) REFERENCES products(id) ON DELETE CASCADE
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_batch_product ON product_batches(product_id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_batch_expiry ON product_batches(expiry_at)")
     }
 
     override fun onOpen(db: SQLiteDatabase) {
@@ -334,6 +372,6 @@ class KaskuDb(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION)
 
     companion object {
         const val NAME = "kasku.db"
-        const val VERSION = 2
+        const val VERSION = 4
     }
 }

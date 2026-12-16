@@ -100,6 +100,7 @@ fun KasirScreen(vm: AppViewModel, wide: Boolean) {
                     vm, totals,
                     onPay = { vm.navigate(Page.Checkout) },
                     onSave = { saveOrder = true },
+                    onPreorder = { vm.navigate(Page.PreorderForm) },
                     onClose = null,
                 )
             }
@@ -138,6 +139,7 @@ fun KasirScreen(vm: AppViewModel, wide: Boolean) {
                             vm, vm.totals(),
                             onPay = { sheet = false; vm.navigate(Page.Checkout) },
                             onSave = { sheet = false; saveOrder = true },
+                            onPreorder = { sheet = false; vm.navigate(Page.PreorderForm) },
                             onClose = { sheet = false },
                             modifier = Modifier.weight(1f),
                         )
@@ -339,6 +341,7 @@ fun CartPanel(
     totals: Totals,
     onPay: () -> Unit,
     onSave: () -> Unit,
+    onPreorder: () -> Unit = {},
     onClose: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -463,6 +466,12 @@ fun CartPanel(
                     icon = Icons.Outlined.PointOfSale,
                 )
             }
+            Spacer(Modifier.height(6.dp))
+            KaskuButton(
+                "Pre-order", onPreorder, Modifier.fillMaxWidth(),
+                enabled = vm.cart.isNotEmpty() && vm.openOrderId == null,
+                tone = ButtonTone.Ghost,
+            )
             if (vm.settings.requireShift && vm.activeShift == null && vm.cart.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 Text(

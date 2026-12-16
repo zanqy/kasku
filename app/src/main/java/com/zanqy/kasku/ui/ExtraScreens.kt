@@ -43,9 +43,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.zanqy.kasku.AppViewModel
 import com.zanqy.kasku.data.Expense
+import com.zanqy.kasku.data.Product
 import com.zanqy.kasku.data.Reservation
 import com.zanqy.kasku.util.asDate
 import com.zanqy.kasku.util.asDateTime
+import com.zanqy.kasku.util.asQty
 import com.zanqy.kasku.util.asRupiah
 import com.zanqy.kasku.util.asTime
 import com.zanqy.kasku.util.methodLabel
@@ -476,6 +478,133 @@ private fun ReservationForm(vm: AppViewModel, existing: Reservation?, onClose: (
                         val ok = vm.saveReservation(existing?.id ?: 0L, name, phone, cal.timeInMillis, guests.toIntOrNull() ?: 2, table, note)
                         if (ok) onClose() else err = vm.message ?: "Gagal menyimpan."
                     }, Modifier.weight(1.2f))
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+fun StockAddScreen(vm: AppViewModel) {
+    val p = Kasku.palette
+    var selected by remember { mutableStateOf<Product?>(null) }
+    var picker by remember { mutableStateOf(false) }
+    var qty by remember { mutableStateOf("") }
+    var cost by remember { mutableStateOf("") }
+    var batchNo by remember { mutableStateOf("") }
+    var expiry by remember { mutableStateOf("") }
+    var supplier by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+    val fmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    val prod = selected
+    val batches = remember(prod?.id, vm.products) { if (prod == null) emptyList() else vm.repo.productBatches(prod.id) }
+
+    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
+        TopBar("Tambah Stok", subtitle = "Batch, harga beli, dan kedaluwarsa", onBack = { vm.back() })
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            if (prod == null) {
+                Text("Pilih produk yang mau ditambah stoknya.", style = MaterialTheme.typography.bodyMedium, color = p.muted)
+                Spacer(Modifier.height(10.dp))
+                KaskuButton("Pilih produk", { picker = true }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Add)
+            } else {
+                PaperCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(prod.name, style = MaterialTheme.typography.titleLarge, color = p.ink)
+                                Text(
+                                    "Stok sekarang ${prod.stock.asQty()} ${prod.unit} · harga beli terakhir ${prod.cost.asRupiah()}",
+                                    style = MaterialTheme.typography.bodySmall, color = p.muted,
+                                )
+                            }
+                            KaskuButton("Ganti", { picker = true }, tone = ButtonTone.Ghost)
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            KaskuField(qty, { v -> qty = v.filter { c -> c.isDigit() || c == '.' } }, "Jumlah (${prod.unit})", Modifier.weight(1f), keyboardType = KeyboardType.Decimal, placeholder = "0")
+                            KaskuField(cost, { v -> cost = v.filter { it.isDigit() }.take(9) }, "Harga beli / ${prod.unit}", Modifier.weight(1f), keyboardType = KeyboardType.Number, placeholder = prod.cost.toString())
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            KaskuField(batchNo, { batchNo = it.take(24) }, "Nomor batch (opsional)", Modifier.weight(1f), placeholder = "B-001")
+                            KaskuField(expiry, { expiry = it.take(10) }, "Expired (opsional)", Modifier.weight(1f), placeholder = "2026-12-31")
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        KaskuField(supplier, { supplier = it.take(60) }, "Supplier (opsional)", placeholder = "Nama pemasok")
+                        Spacer(Modifier.height(10.dp))
+                        KaskuField(note, { note = it.take(80) }, "Catatan (opsional)")
+                        if (err != null) Text(err ?: "", style = MaterialTheme.typography.bodySmall, color = p.danger, modifier = Modifier.padding(top = 6.dp))
+                        Spacer(Modifier.height(14.dp))
+                        KaskuButton("Simpan Stok", {
+                            val q = qty.toDoubleOrNull() ?: 0.0
+                            if (q <= 0) { err = "Jumlah stok harus lebih dari 0."; return@KaskuButton }
+                            val exp = if (expiry.isBlank()) null else runCatching {
+                                val d = fmt.parse(expiry) ?: return@runCatching null
+                                val cal = Calendar.getInstance().apply { timeInMillis = d.time; set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59) }
+                                cal.timeInMillis
+                            }.getOrNull()
+                            if (expiry.isNotBlank() && exp == null) { err = "Format expired YYYY-MM-DD."; return@KaskuButton }
+                            if (vm.addStock(prod.id, q, cost.toLongOrNull() ?: prod.cost, batchNo, exp, supplier, note)) vm.back()
+                            else err = vm.message ?: "Gagal menambah stok."
+                        }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Add)
+                    }
+                }
+            }
+            if (prod != null && batches.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                Text("BATCH AKTIF", style = MaterialTheme.typography.labelSmall, color = p.muted)
+                Spacer(Modifier.height(6.dp))
+                PaperCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp)) {
+                        batches.forEachIndexed { i, b ->
+                            if (i > 0) DottedRule(Modifier.padding(vertical = 6.dp))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(b.batchNo ?: "Tanpa batch", style = MaterialTheme.typography.titleSmall, color = p.ink)
+                                    Text(
+                                        listOfNotNull(
+                                            b.expiryAt?.let { "Exp ${it.asDate()}" },
+                                            b.supplier,
+                                            "HPP ${b.cost.asRupiah()}",
+                                        ).joinToString(" · "),
+                                        style = MaterialTheme.typography.labelSmall, color = p.muted,
+                                    )
+                                }
+                                Text("${b.qty.asQty()} ${prod.unit}", style = MaterialTheme.typography.titleSmall, color = p.leaf)
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+    if (picker) {
+        Dialog(onDismissRequest = { picker = false }) {
+            Surface(shape = RoundedCornerShape(22.dp), color = p.bg) {
+                Column(Modifier.padding(18.dp).width(380.dp).height(520.dp)) {
+                    Text("Pilih produk", style = MaterialTheme.typography.headlineSmall, color = p.ink)
+                    Spacer(Modifier.height(10.dp))
+                    var query by remember { mutableStateOf("") }
+                    KaskuSearch(query, { query = it }, "Cari produk...")
+                    Spacer(Modifier.height(8.dp))
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                        vm.products.filter { query.isBlank() || it.name.contains(query, true) }.forEach { item ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { selected = item; picker = false }.padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.name, style = MaterialTheme.typography.titleSmall, color = p.ink)
+                                    Text("${item.stock.asQty()} ${item.unit} · ${item.cost.asRupiah()}", style = MaterialTheme.typography.labelSmall, color = p.muted)
+                                }
+                            }
+                            DottedRule()
+                        }
+                    }
+                    KaskuButton("Tutup", { picker = false }, Modifier.fillMaxWidth(), tone = ButtonTone.Ghost)
                 }
             }
         }
